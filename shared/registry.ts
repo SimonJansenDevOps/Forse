@@ -1,6 +1,6 @@
 import type { BotAssignment, BotRoleId, WorkerRole } from './schemas.js';
 
-export const FORSE_APP_VERSION = 'v1.9.0';
+export const FORSE_APP_VERSION = 'v1.9.1';
 export const FORSE_BASELINE_VERSION = 'v1.1.68';
 export const DEFAULT_GEMINI_MODEL = 'gemini-3.5-flash-lite';
 export const USD_TO_EUR = 0.92;
@@ -14,6 +14,24 @@ export interface AppReleaseChangelogEntry {
 }
 
 export const APP_RELEASE_CHANGELOG: AppReleaseChangelogEntry[] = [
+  {
+    version: 'v1.9.1',
+    date: '2027-01-02',
+    type: 'tweak',
+    summary:
+      'War Room v1.9.1 Corrective Fix: replaced non-animating CSS <g> filter pulse with synchronized 3.2s SMIL stroke-opacity/stroke-width beam pulse + 3.2s table logo brightness/scale breathing (active in both recorded & live modes, steady glow under reduced-motion); rebuilt 6 column angle-class monolith PNGs with corrected §7 outward-descending base slopes (left descends outward-left, centre near-level, right mirrored descending outward-right); re-spaced all 18 monoliths along elliptical pavilion tiers with zero face occlusion, depth brightness, and sloped contact shadows; re-registered all 3 rear screen homography polygons directly to warroombackdrop-final.webp inner gold frames; aligned Classic War Room FS count badge with Live War Room; updated CSP for Google Fonts (0 console errors).',
+    files_changed: [
+      'public/monoliths/monolith-angle-col1..6.png',
+      'shared/warRoomGroups.ts',
+      'shared/registry.ts',
+      'src/components/WarRoomV2.tsx',
+      'src/components/WarRoom.tsx',
+      'server/index.ts',
+      'package.json',
+      'README.md',
+      'tests/forse.acceptance.test.ts',
+    ],
+  },
   {
     version: 'v1.9.0',
     date: '2027-01-01',

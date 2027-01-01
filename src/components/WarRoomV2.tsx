@@ -61,26 +61,27 @@ export interface WarRoomV2Props {
 }
 
 /**
- * Exact screen polygons from §7 (% TL, BL, BR, TR relative to warroombackdrop-final.webp)
+ * Exact measured inner-frame screen polygons for warroombackdrop-final.webp (% TL, BL, BR, TR)
+ * with even ~0.5% gold-frame inset — zero wedge gaps, zero empty bands!
  */
 export const SCREEN_POLYGONS = {
   menu: {
-    tl: [6.23, 6.48] as const,
-    bl: [9.34, 46.82] as const,
-    br: [20.02, 42.86] as const,
-    tr: [17.79, 5.69] as const,
+    tl: [6.80, 5.80] as const,
+    bl: [9.50, 48.20] as const,
+    br: [23.00, 44.00] as const,
+    tr: [22.20, 8.00] as const,
   },
   centre: {
-    tl: [23.13, 8.07] as const,
-    bl: [24.47, 39.70] as const,
-    br: [60.94, 38.91] as const,
-    tr: [62.28, 7.28] as const,
+    tl: [27.60, 9.00] as const,
+    bl: [28.60, 41.80] as const,
+    br: [61.20, 41.20] as const,
+    tr: [61.70, 9.60] as const,
   },
   right: {
-    tl: [66.73, 9.65] as const,
-    bl: [67.62, 37.33] as const,
-    br: [90.75, 45.24] as const,
-    tr: [94.31, 6.48] as const,
+    tl: [67.70, 9.20] as const,
+    bl: [67.50, 41.40] as const,
+    br: [91.30, 46.20] as const,
+    tr: [93.20, 6.20] as const,
   },
 };
 
@@ -282,27 +283,39 @@ export const WarRoomV2: React.FC<WarRoomV2Props> = ({
   onStopRun,
   onOpenRerunConfirm,
 }) => {
+  const wrapperRef = useRef<HTMLDivElement | null>(null);
   const stageRef = useRef<HTMLDivElement | null>(null);
   const lastFocusedRef = useRef<HTMLButtonElement | null>(null);
-  const [stageSize, setStageSize] = useState<{ w: number; h: number }>({ w: 1280, h: 720 });
+  const [stageSize, setStageSize] = useState<{ w: number; h: number }>({ w: 1140, h: 641 });
   const [hovered, setHovered] = useState<{ group: WarRoomGroupRuntimeState; x: number; y: number } | null>(null);
   const [selectedGroupId, setSelectedGroupId] = useState<string | null>(null);
   const [highContrast, setHighContrast] = useState(false);
-  const [pulsesEnabled, setPulsesEnabled] = useState(true);
+  const [beamMode, setBeamMode] = useState<'pulse' | 'steady' | 'off'>('pulse');
   const [showHelp, setShowHelp] = useState(false);
 
-  // Measure exact 16:9 backdrop container for pixel-perfect homography & beam alignment on resize
+  const pulsesEnabled = beamMode !== 'off';
+  const animatePulse = beamMode === 'pulse';
+
+  // Exact 16:9 letterboxed stage sizing inside available War Room area (ZERO stretch/crop at ANY aspect ratio!)
   useEffect(() => {
-    const el = stageRef.current;
-    if (!el) return;
+    const wrap = wrapperRef.current;
+    if (!wrap) return;
     const update = () => {
-      const rect = el.getBoundingClientRect();
-      if (rect.width > 0 && rect.height > 0) setStageSize({ w: rect.width, h: rect.height });
+      const rect = wrap.getBoundingClientRect();
+      if (rect.width > 0 && rect.height > 0) {
+        const fitW = Math.floor(Math.min(rect.width, rect.height * (16 / 9)));
+        const fitH = Math.floor(fitW * (9 / 16));
+        setStageSize({ w: fitW, h: fitH });
+      }
     };
     update();
     const ro = new ResizeObserver(update);
-    ro.observe(el);
-    return () => ro.disconnect();
+    ro.observe(wrap);
+    window.addEventListener('resize', update);
+    return () => {
+      ro.disconnect();
+      window.removeEventListener('resize', update);
+    };
   }, []);
 
   // Build canonical 18 groups covering all 49 real registry bots (shared with Old/Classic War Room!)
@@ -399,7 +412,7 @@ export const WarRoomV2: React.FC<WarRoomV2Props> = ({
   const recentMessages = useMemo(() => {
     if (!run) return [];
     return [...(run.messages ?? [])]
-      .slice(-6)
+      .slice(-4)
       .reverse()
       .map((m) => {
         const hasStaleRating = /Fraud:\s*(LOW|MEDIUM|HIGH)/i.test(m.headline);
@@ -441,38 +454,44 @@ export const WarRoomV2: React.FC<WarRoomV2Props> = ({
 
   return (
     <div className="relative w-full bg-[#020612] overflow-x-hidden select-none">
-      {/* §6 Synchronized In-Phase Slow Soft Clearly Noticeable Pulse (Beams + Screen Surrounds + Table Logo) */}
+      {/* §2 Synchronized In-Phase 3.2s Logo Breathing + Glow (exact same 3.2s phase as SMIL beams!) */}
       <style>{`
-        @keyframes wr2InPhasePulse {
+        @keyframes wr2LogoBreath {
           0%, 100% {
-            opacity: 0.30;
-            filter: drop-shadow(0 0 4px rgba(255, 168, 40, 0.35));
+            opacity: 0.36;
+            transform: translate(-50%, -50%) perspective(680px) rotateX(56deg) rotateZ(-4deg) scale(1.00);
+            filter: brightness(0.78) drop-shadow(0 0 6px rgba(255, 160, 32, 0.35));
           }
           50% {
             opacity: 1.00;
-            filter: drop-shadow(0 0 18px rgba(255, 184, 56, 0.98));
+            transform: translate(-50%, -50%) perspective(680px) rotateX(56deg) rotateZ(-4deg) scale(1.035);
+            filter: brightness(1.48) drop-shadow(0 0 28px rgba(255, 212, 96, 1.0));
           }
         }
-        .wr2-inphase-pulse {
-          animation: wr2InPhasePulse 4.2s ease-in-out infinite;
+        .wr2-logo-breath {
+          animation: wr2LogoBreath 3.2s ease-in-out infinite;
+          transform-origin: center center;
         }
-        @media (prefers-reduced-motion: reduce) {
-          .wr2-inphase-pulse {
-            animation: none !important;
-            opacity: 0.78 !important;
-          }
+        .wr2-logo-steady {
+          opacity: 0.85;
+          transform: translate(-50%, -50%) perspective(680px) rotateX(56deg) rotateZ(-4deg) scale(1.01);
+          filter: brightness(1.15) drop-shadow(0 0 14px rgba(255, 190, 64, 0.75));
         }
       `}</style>
 
       {/* =====================================================================
           DESKTOP EXACT 16:9 CONTAINED / LETTERBOXED STAGE (ZERO DISTORTION!)
          ===================================================================== */}
-      <div className="hidden md:flex flex-col items-center justify-center w-full h-[calc(100vh-146px)] max-h-[calc(100vh-146px)] min-h-[440px] bg-[#020612] overflow-hidden">
-        <div className="relative flex-1 w-full flex items-center justify-center overflow-hidden min-h-0">
+      <div className="hidden md:flex flex-col items-center justify-center w-full h-[calc(100vh-146px)] max-h-[calc(100vh-146px)] min-h-[380px] bg-[#020612] overflow-hidden pb-9">
+        <div
+          ref={wrapperRef}
+          className="relative flex-1 w-full h-full flex items-center justify-center overflow-hidden min-h-0"
+        >
           <div
             ref={stageRef}
             data-testid="warroom-v2-stage"
-            className="relative aspect-[16/9] max-w-full max-h-full h-full overflow-hidden"
+            style={{ width: `${stageSize.w}px`, height: `${stageSize.h}px` }}
+            className="relative overflow-hidden shrink-0"
           >
             {/* LAYER 1: APPROVED CLEAN BACKDROP (warroombackdrop-final.webp — undistorted) */}
             <img
@@ -501,66 +520,117 @@ export const WarRoomV2: React.FC<WarRoomV2Props> = ({
                 </filter>
               </defs>
 
-              {/* 8 EXACT CATMULL-ROM SPLINE BEAMS ON BACKDROP ORANGE STRIPS (in phase!) */}
-              <g
-                data-testid="warroom-v2-8-beams"
-                className={pulsesEnabled ? 'wr2-inphase-pulse' : 'opacity-80'}
-              >
-                {WAR_ROOM_8_BEAMS.map((beam) => {
-                  const d = catmullRomToSvgPath(beam.points, 0.5);
-                  return (
-                    <g key={beam.id} data-testid={beam.id}>
-                      {/* Soft warm orange outer glow */}
-                      <path
-                        d={d}
-                        fill="none"
-                        stroke="#ff8c1a"
-                        strokeWidth="0.95"
-                        strokeOpacity="0.45"
-                        strokeLinecap="round"
-                        filter="url(#wr2OrangeGlow)"
-                      />
-                      {/* Bright warm gold core */}
-                      <path
-                        d={d}
-                        fill="none"
-                        stroke="#ffd166"
-                        strokeWidth="0.34"
-                        strokeOpacity="0.95"
-                        strokeLinecap="round"
-                      />
-                    </g>
-                  );
-                })}
-              </g>
+              {/* 8 EXACT CATMULL-ROM SPLINE BEAMS ON BACKDROP ORANGE STRIPS (§2: 3.2s SMIL pulse, 35%->100% clearly visible!) */}
+              {pulsesEnabled && (
+                <g data-testid="warroom-v2-8-beams">
+                  {WAR_ROOM_8_BEAMS.map((beam) => {
+                    const d = catmullRomToSvgPath(beam.points, 0.5);
+                    return (
+                      <g key={beam.id} data-testid={beam.id}>
+                        {/* Soft warm orange outer glow */}
+                        <path
+                          d={d}
+                          fill="none"
+                          stroke="#ff8c1a"
+                          strokeWidth="1.25"
+                          strokeOpacity="0.65"
+                          strokeLinecap="round"
+                          filter="url(#wr2OrangeGlow)"
+                        >
+                          {animatePulse && (
+                            <>
+                              <animate
+                                attributeName="stroke-opacity"
+                                values="0.22;0.98;0.22"
+                                dur="3.2s"
+                                keySplines="0.42 0 0.58 1; 0.42 0 0.58 1"
+                                calcMode="spline"
+                                repeatCount="indefinite"
+                              />
+                              <animate
+                                attributeName="stroke-width"
+                                values="0.75;2.10;0.75"
+                                dur="3.2s"
+                                keySplines="0.42 0 0.58 1; 0.42 0 0.58 1"
+                                calcMode="spline"
+                                repeatCount="indefinite"
+                              />
+                            </>
+                          )}
+                        </path>
+                        {/* Bright warm gold-white core */}
+                        <path
+                          d={d}
+                          fill="none"
+                          stroke="#fff1b8"
+                          strokeWidth="0.42"
+                          strokeOpacity="0.88"
+                          strokeLinecap="round"
+                        >
+                          {animatePulse && (
+                            <>
+                              <animate
+                                attributeName="stroke-opacity"
+                                values="0.30;1.00;0.30"
+                                dur="3.2s"
+                                keySplines="0.42 0 0.58 1; 0.42 0 0.58 1"
+                                calcMode="spline"
+                                repeatCount="indefinite"
+                              />
+                              <animate
+                                attributeName="stroke-width"
+                                values="0.24;0.66;0.24"
+                                dur="3.2s"
+                                keySplines="0.42 0 0.58 1; 0.42 0 0.58 1"
+                                calcMode="spline"
+                                repeatCount="indefinite"
+                              />
+                            </>
+                          )}
+                        </path>
+                      </g>
+                    );
+                  })}
+                </g>
+              )}
 
-              {/* SCREEN SURROUND LIGHT BEAMS (pulsing in exact same phase!) */}
-              <g
-                data-testid="warroom-v2-screen-beams"
-                className={pulsesEnabled ? 'wr2-inphase-pulse' : 'opacity-75'}
-              >
-                <polygon
-                  points={polyPoints(SCREEN_POLYGONS.menu)}
-                  fill="none"
-                  stroke="#ffb703"
-                  strokeWidth="0.30"
-                  filter="url(#wr2OrangeGlow)"
-                />
-                <polygon
-                  points={polyPoints(SCREEN_POLYGONS.centre)}
-                  fill="none"
-                  stroke="#ffb703"
-                  strokeWidth="0.30"
-                  filter="url(#wr2OrangeGlow)"
-                />
-                <polygon
-                  points={polyPoints(SCREEN_POLYGONS.right)}
-                  fill="none"
-                  stroke="#ffb703"
-                  strokeWidth="0.32"
-                  filter="url(#wr2OrangeGlow)"
-                />
-              </g>
+              {/* SCREEN SURROUND LIGHT BEAMS (pulsing in exact same 3.2s phase!) */}
+              {pulsesEnabled && (
+                <g data-testid="warroom-v2-screen-beams">
+                  {[SCREEN_POLYGONS.menu, SCREEN_POLYGONS.centre, SCREEN_POLYGONS.right].map((poly, idx) => (
+                    <polygon
+                      key={`scr-beam-${idx}`}
+                      points={polyPoints(poly)}
+                      fill="none"
+                      stroke="#ffc44d"
+                      strokeWidth="0.36"
+                      strokeOpacity="0.72"
+                      filter="url(#wr2OrangeGlow)"
+                    >
+                      {animatePulse && (
+                        <>
+                          <animate
+                            attributeName="stroke-opacity"
+                            values="0.26;0.98;0.26"
+                            dur="3.2s"
+                            keySplines="0.42 0 0.58 1; 0.42 0 0.58 1"
+                            calcMode="spline"
+                            repeatCount="indefinite"
+                          />
+                          <animate
+                            attributeName="stroke-width"
+                            values="0.24;0.54;0.24"
+                            dur="3.2s"
+                            keySplines="0.42 0 0.58 1; 0.42 0 0.58 1"
+                            calcMode="spline"
+                            repeatCount="indefinite"
+                          />
+                        </>
+                      )}
+                    </polygon>
+                  ))}
+                </g>
+              )}
 
               {/* TABLE-ONLY COMMUNICATION ANIMATION (strictly on oval table surface, behind labels) */}
               {pulsesEnabled && (
@@ -591,20 +661,17 @@ export const WarRoomV2: React.FC<WarRoomV2Props> = ({
               )}
             </svg>
 
-            {/* LAYER 6: RUNTIME TRANSPARENT FORSE LOGO AT CENTRE OF TABLE (pulsing in same phase!) */}
+            {/* LAYER 6: RUNTIME TRANSPARENT FORSE LOGO AT CENTRE OF TABLE (3.2s in-phase pulse + 1.00->1.035 scale!) */}
             <div
               data-testid="warroom-v2-logo-pulse"
-              className={`absolute left-[50%] top-[76.5%] w-[18.5%] pointer-events-none z-10 flex items-center justify-center ${
-                pulsesEnabled ? 'wr2-inphase-pulse' : 'opacity-80'
+              className={`absolute left-[50%] top-[78.5%] w-[18.5%] pointer-events-none z-10 flex items-center justify-center ${
+                animatePulse ? 'wr2-logo-breath' : 'wr2-logo-steady'
               }`}
-              style={{
-                transform: 'translate(-50%, -50%) perspective(680px) rotateX(56deg) rotateZ(-4deg)',
-              }}
             >
               <img
                 src="/forse-logo-transparent.png"
                 alt="Forse Runtime Table Logo"
-                className="w-full h-auto object-contain mix-blend-screen brightness-110"
+                className="w-full h-auto object-contain mix-blend-screen"
                 draggable={false}
               />
             </div>
@@ -786,7 +853,7 @@ export const WarRoomV2: React.FC<WarRoomV2Props> = ({
                 </div>
               </div>
 
-              <div className="flex-1 overflow-y-auto space-y-1 pr-1 text-[10px]">
+              <div className="flex-1 overflow-y-auto space-y-1 pr-1 pb-5 text-[10px]">
                 {liveEvent && (
                   <div className="rounded bg-amber-400/15 border border-amber-400/40 px-2 py-0.5 text-amber-100 font-mono truncate">
                     <Sparkles className="w-2.5 h-2.5 inline mr-1 text-amber-300" />
@@ -908,10 +975,17 @@ export const WarRoomV2: React.FC<WarRoomV2Props> = ({
               </button>
             </section>
 
-            {/* LAYER 3 & 4: EXACT 18 EXTRACTED TRANSPARENT MONOLITHS (§5) + FACE DISPLAY */}
+            {/* LAYER 3 & 4: EXACT 18 EXTRACTED TRANSPARENT MONOLITHS (§3 & §7) + GROUNDED SHADOW + FACE DISPLAY */}
             {groups.map((g) => {
               const { spec } = g;
               const zIndex = spec.tier === 'top' ? 22 : spec.tier === 'middle' ? 24 : 26;
+              const depthFilter =
+                spec.tier === 'top'
+                  ? 'brightness(0.86)'
+                  : spec.tier === 'middle'
+                    ? 'brightness(0.94)'
+                    : 'brightness(1.0)';
+              const shadowOpacity = spec.tier === 'bottom' ? 0.85 : spec.tier === 'middle' ? 0.65 : 0.45;
               return (
                 <button
                   key={spec.id}
@@ -937,29 +1011,42 @@ export const WarRoomV2: React.FC<WarRoomV2Props> = ({
                     height: `${spec.heightPct}%`,
                     zIndex,
                     transform: 'translate(-50%, -50%)',
+                    filter: g.active ? depthFilter : 'brightness(0.68) saturate(0.75)',
                   }}
                   className={`absolute bg-transparent border-0 p-0 cursor-pointer focus:outline-none group ${
-                    g.active ? 'opacity-100' : 'opacity-72 brightness-75 hover:opacity-100'
+                    g.active ? 'opacity-100' : 'opacity-78 hover:opacity-100'
                   }`}
                 >
-                  {/* Extracted Transparent Monolith PNG (natural aspect ratio preserved, ZERO frames/feet/halos!) */}
+                  {/* §3.3 Grounding contact shadow + faint warm tier glow pool aligned to base slope (NOT a foot/plinth!) */}
+                  <div
+                    aria-hidden="true"
+                    style={{
+                      opacity: shadowOpacity,
+                      transform: `skewY(${spec.faceSkewDeg}deg)`,
+                      background:
+                        'radial-gradient(ellipse at center, rgba(0,0,0,0.92) 0%, rgba(255,165,45,0.22) 55%, rgba(0,0,0,0) 78%)',
+                    }}
+                    className="absolute -bottom-[6%] left-[4%] right-[4%] h-[14%] rounded-full pointer-events-none blur-[2px]"
+                  />
+
+                  {/* Extracted Transparent Monolith PNG (exact angle class + §7 base slope, natural aspect ratio!) */}
                   <img
                     src={spec.monolithImage}
                     alt={`${spec.name} monolith`}
-                    className="h-full w-auto block pointer-events-none select-none drop-shadow-[0_6px_12px_rgba(0,0,0,0.85)]"
+                    className="relative h-full w-auto block pointer-events-none select-none"
                     draggable={false}
                   />
 
-                  {/* Runtime Face Display strictly inside monolith black glass face, tilted to monolith angle */}
+                  {/* Runtime Face Display strictly inside monolith black glass face, sloped parallel to §7 base */}
                   <div
                     style={{
-                      transform: `perspective(420px) rotateY(${spec.faceRotateYDeg}deg) skewY(${spec.faceSkewDeg * 0.25}deg)`,
+                      transform: `skewY(${spec.faceSkewDeg}deg)`,
                     }}
-                    className="absolute inset-x-[14%] inset-y-[11%] flex flex-col items-center justify-between text-center pointer-events-none overflow-hidden"
+                    className="absolute inset-x-[15%] inset-y-[12%] flex flex-col items-center justify-between text-center pointer-events-none overflow-hidden"
                   >
                     {/* Callsign */}
                     <span
-                      className={`font-mono text-[8.5px] font-black tracking-wider leading-none ${
+                      className={`font-mono text-[8px] font-black tracking-wider leading-none ${
                         g.status === 'FRAUD'
                           ? 'text-rose-300'
                           : g.status === 'IDLE'
@@ -971,24 +1058,24 @@ export const WarRoomV2: React.FC<WarRoomV2Props> = ({
                     </span>
 
                     {/* Short Group Name (max 2 lines) */}
-                    <span className="text-[7.5px] font-bold text-slate-100 leading-[1.08] whitespace-pre-line line-clamp-2 px-0.5">
+                    <span className="text-[7px] font-bold text-slate-100 leading-[1.06] whitespace-pre-line line-clamp-2 px-0.5">
                       {spec.shortName}
                     </span>
 
                     {/* Runtime Animated Heartbeat */}
-                    <div className="w-[92%]">
+                    <div className="w-[90%]">
                       <GroupHeartbeatSvg
                         state={g.heartbeatState}
                         status={g.status}
                         tokensPerSec={g.tokensPerSec}
-                        animate={pulsesEnabled}
-                        className="w-full h-3.5"
+                        animate={animatePulse}
+                        className="w-full h-3"
                       />
                     </div>
 
                     {/* Status Text (never colour-only!) */}
                     <span
-                      className={`font-mono text-[7px] font-extrabold tracking-tight leading-none ${
+                      className={`font-mono text-[6.8px] font-extrabold tracking-tight leading-none ${
                         g.status === 'FRAUD'
                           ? 'text-rose-400'
                           : g.status === 'BLOCKED' || g.status === 'REJECTED'
@@ -1004,7 +1091,7 @@ export const WarRoomV2: React.FC<WarRoomV2Props> = ({
                     </span>
 
                     {/* Real Token / Tool count (or —) */}
-                    <span className="font-mono text-[6.5px] text-cyan-200/90 leading-none truncate w-full">
+                    <span className="font-mono text-[6.2px] text-cyan-200/90 leading-none truncate w-full">
                       {fmtCompactTok(g.totalTokens)}
                       {g.toolCalls !== null ? `·${g.toolCalls}c` : ''}
                     </span>
@@ -1079,10 +1166,12 @@ export const WarRoomV2: React.FC<WarRoomV2Props> = ({
             </button>
             <button
               type="button"
-              onClick={() => setPulsesEnabled((v) => !v)}
+              onClick={() =>
+                setBeamMode((m) => (m === 'pulse' ? 'steady' : m === 'steady' ? 'off' : 'pulse'))
+              }
               className="rounded border border-slate-700 bg-slate-950/85 px-1.5 py-0.5 text-slate-300 hover:text-white"
             >
-              Beams: {pulsesEnabled ? 'ON' : 'OFF'}
+              Beams: {beamMode === 'pulse' ? 'ON (Pulse)' : beamMode === 'steady' ? 'Steady' : 'OFF'}
             </button>
             <button
               type="button"

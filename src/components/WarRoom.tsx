@@ -1481,22 +1481,29 @@ export const WarRoom: React.FC<Props> = ({
                 {d.error_id}
               </button>
             ))}
-            {run?.fs_health_report && (
-              <button
-                type="button"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  onOpenFsFraud();
-                }}
-                className={`px-2 py-0.5 rounded-md text-[9.5px] font-bold border transition ${
-                  run.fs_health_report.fs_errors_count > 0
-                    ? 'border-rose-400/60 bg-rose-950/60 text-rose-200'
-                    : 'border-emerald-400/60 bg-emerald-950/60 text-emerald-300'
-                }`}
-              >
-                FS: {run.fs_health_report.fs_errors_count > 0 ? `${run.fs_health_report.fs_errors_count} Errors` : 'Clean ✓'}
-              </button>
-            )}
+            {run && (() => {
+              const confIds = new Set(run.coordinator_report?.confirmed_finding_ids ?? []);
+              const confirmedFsErrs = dedupeConfirmedFindings(
+                (run.findings ?? []).filter((f) => confIds.has(f.id) && f.severity !== 'info' && f.finding_type === 'fs_error'),
+              ).length;
+              const canonicalFsErrs = Math.max(run.fs_health_report?.fs_errors_count ?? 0, confirmedFsErrs);
+              return (
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    onOpenFsFraud();
+                  }}
+                  className={`px-2 py-0.5 rounded-md text-[9.5px] font-bold border transition ${
+                    canonicalFsErrs > 0
+                      ? 'border-rose-400/60 bg-rose-950/60 text-rose-200'
+                      : 'border-emerald-400/60 bg-emerald-950/60 text-emerald-300'
+                  }`}
+                >
+                  FS: {canonicalFsErrs > 0 ? `${canonicalFsErrs} Errors` : 'Clean ✓'}
+                </button>
+              );
+            })()}
             {run && (
               (() => {
                 const canonicalFraud = deriveCanonicalFraudRating(run);
