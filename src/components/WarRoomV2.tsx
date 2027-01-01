@@ -258,9 +258,9 @@ function buildExact49PavilionSlots(): Array<{ x: number; y: number; tier: 'back'
     return raw.sort((a, b) => Math.abs(a.x - 50.5) - Math.abs(b.x - 50.5));
   };
 
-  const front16 = makeArc(16, 'front', 26.8, 75.8, 53.8, 8.2);
-  const mid16 = makeArc(16, 'mid', 24.4, 78.6, 47.2, 5.8);
-  const back17 = makeArc(17, 'back', 20.0, 82.6, 41.8, 4.4);
+  const front16 = makeArc(16, 'front', 26.8, 75.8, 54.8, 7.8);
+  const mid16 = makeArc(16, 'mid', 24.4, 78.6, 48.6, 5.6);
+  const back17 = makeArc(17, 'back', 20.5, 82.0, 43.6, 4.6);
   return [...front16, ...mid16, ...back17];
 }
 
@@ -612,32 +612,42 @@ export const WarRoomV2: React.FC<WarRoomV2Props> = ({
 
   return (
     <div className="relative w-full bg-[#020612] overflow-x-hidden select-none">
-      {/* Synchronized slow soft noticeable pulse keyframes (4.8s unified cycle; respects reduced motion) */}
+      {/* Synchronized outward-travelling slow soft noticeable pulse (4.4s wave: Logo -> Table Rim -> Inner Ring -> Outer Ring -> Screen Surrounds) */}
       <style>{`
-        @keyframes wr2SyncPulse {
-          0%, 100% { opacity: 0.34; filter: drop-shadow(0 0 6px rgba(245, 197, 66, 0.35)); }
-          50% { opacity: 0.92; filter: drop-shadow(0 0 18px rgba(245, 197, 66, 0.85)); }
+        @keyframes wr2OutwardGold {
+          0%, 100% { opacity: 0.14; filter: drop-shadow(0 0 3px rgba(245, 197, 66, 0.2)); }
+          45% { opacity: 0.96; filter: drop-shadow(0 0 18px rgba(245, 197, 66, 0.95)); }
         }
-        @keyframes wr2SyncFraudPulse {
-          0%, 100% { opacity: 0.38; filter: drop-shadow(0 0 8px rgba(251, 113, 133, 0.4)); }
-          50% { opacity: 0.95; filter: drop-shadow(0 0 22px rgba(251, 113, 133, 0.9)); }
+        @keyframes wr2OutwardFraud {
+          0%, 100% { opacity: 0.18; filter: drop-shadow(0 0 4px rgba(251, 113, 133, 0.25)); }
+          45% { opacity: 0.98; filter: drop-shadow(0 0 22px rgba(251, 113, 133, 0.98)); }
         }
-        .wr2-sync-beam {
-          animation: wr2SyncPulse 4.8s ease-in-out infinite;
+        .wr2-wave-logo {
+          animation: ${hasFraudVerdict ? 'wr2OutwardFraud' : 'wr2OutwardGold'} 4.4s ease-in-out infinite;
+          animation-delay: 0s;
         }
-        .wr2-sync-logo {
-          animation: ${hasFraudVerdict ? 'wr2SyncFraudPulse' : 'wr2SyncPulse'} 4.8s ease-in-out infinite;
+        .wr2-wave-ring1 {
+          animation: wr2OutwardGold 4.4s ease-in-out infinite;
+          animation-delay: 0.45s;
+        }
+        .wr2-wave-ring2 {
+          animation: wr2OutwardGold 4.4s ease-in-out infinite;
+          animation-delay: 0.95s;
+        }
+        .wr2-wave-screens {
+          animation: wr2OutwardGold 4.4s ease-in-out infinite;
+          animation-delay: 1.45s;
         }
         @media (prefers-reduced-motion: reduce) {
-          .wr2-sync-beam, .wr2-sync-logo { animation: none !important; opacity: 0.72 !important; }
+          .wr2-wave-logo, .wr2-wave-ring1, .wr2-wave-ring2, .wr2-wave-screens { animation: none !important; opacity: 0.72 !important; }
         }
       `}</style>
 
       {/* =====================================================================
           DESKTOP EXACT 16:9 ASPECT-LOCKED PAVILION STAGE
-          No stretch, no zoom distortion — exact 16:9 box inside 1438x789 viewport!
+          No stretch, no zoom distortion — fits 100% inside 1438x789 above fold!
          ===================================================================== */}
-      <div className="hidden md:flex flex-col items-center justify-between w-full h-[calc(100vh-142px)] min-h-[540px] bg-[#020612] overflow-hidden">
+      <div className="hidden md:flex flex-col items-center justify-center w-full h-[calc(100vh-146px)] min-h-[520px] bg-[#020612] overflow-hidden">
         {/* Aspect-locked 16:9 stage wrapper */}
         <div className="relative flex-1 w-full flex items-center justify-center overflow-hidden min-h-0">
           <div
@@ -656,8 +666,9 @@ export const WarRoomV2: React.FC<WarRoomV2Props> = ({
             />
 
             {/* ===============================================================
-                LAYER 10: CONTINUOUS PAVILION BEAMS (STRIPS, NOT DOTS!) +
-                SCREEN SURROUND BEAMS + TABLE COMMUNICATION PULSES (BEHIND LABELS)
+                LAYER 10: CONTINUOUS PAVILION STEP BEAMS (EXACT BACKDROP GEOMETRY,
+                ZERO CROSS-ARCS OVER LOGO!) + SCREEN SURROUND BEAMS +
+                TABLE COMMUNICATION PULSES (STRICTLY BEHIND LABELS)
                =============================================================== */}
             <svg
               viewBox="0 0 100 100"
@@ -666,8 +677,8 @@ export const WarRoomV2: React.FC<WarRoomV2Props> = ({
               aria-hidden="true"
             >
               <defs>
-                <filter id="wr2BeamGlow" x="-25%" y="-25%" width="150%" height="150%">
-                  <feGaussianBlur stdDeviation="0.45" result="blur" />
+                <filter id="wr2BeamGlow" x="-30%" y="-30%" width="160%" height="160%">
+                  <feGaussianBlur stdDeviation="0.55" result="blur" />
                   <feMerge>
                     <feMergeNode in="blur" />
                     <feMergeNode in="SourceGraphic" />
@@ -675,64 +686,83 @@ export const WarRoomV2: React.FC<WarRoomV2Props> = ({
                 </filter>
               </defs>
 
-              {/* CONTINUOUS PAVILION LEVEL BEAMS (3 continuous curved strips — NOT dots!) */}
-              <g
-                data-testid="warroom-v2-pavilion-beams"
-                className={pulsesEnabled ? 'wr2-sync-beam' : ''}
-              >
-                {/* Level 1 inner amphitheatre ring */}
-                <path
-                  d="M 14.5 64.5 Q 19 88.5 50 93.8 Q 81 88.5 85.5 64.5"
-                  fill="none"
-                  stroke="#f5c542"
-                  strokeWidth="0.34"
-                  strokeLinecap="round"
-                  filter="url(#wr2BeamGlow)"
-                />
-                {/* Level 2 middle amphitheatre ring */}
-                <path
-                  d="M 9.8 68.0 Q 15 94.0 50 97.4 Q 85 94.0 90.2 68.0"
-                  fill="none"
-                  stroke="#fbbf24"
-                  strokeWidth="0.28"
-                  strokeLinecap="round"
-                  filter="url(#wr2BeamGlow)"
-                />
-                {/* Level 3 table base surround continuous strip */}
-                <path
-                  d="M 29.5 79.0 Q 33 93.0 50 93.2 Q 67 93.0 70.5 79.0"
-                  fill="none"
-                  stroke={hasFraudVerdict ? '#fb7185' : '#f5c542'}
-                  strokeWidth="0.36"
-                  strokeLinecap="round"
-                  filter="url(#wr2BeamGlow)"
-                />
+              {/* CONTINUOUS PAVILION STEP BEAMS FOLLOWING EXACT BACKDROP AMPHITHEATRE STRIPS
+                  Outward-travelling synchronized pulse: Table Rim (0.45s) -> Outer Steps (0.95s) */}
+              <g data-testid="warroom-v2-pavilion-beams">
+                {/* Phase 1 (0.45s): Table lower rim light strip (strictly under front edge, NEVER over logo) */}
+                <g className={pulsesEnabled ? 'wr2-wave-ring1' : 'opacity-55'}>
+                  <path
+                    d="M 29.8 79.8 C 31.0 92.6, 69.0 92.6, 70.2 79.8"
+                    fill="none"
+                    stroke={hasFraudVerdict ? '#fb7185' : '#f5c542'}
+                    strokeWidth="0.48"
+                    strokeLinecap="round"
+                    filter="url(#wr2BeamGlow)"
+                  />
+                  {/* Inner amphitheatre step ring (left & right curved stair ledges) */}
+                  <path
+                    d="M 24.5 64.5 C 18.8 71.8, 19.2 83.2, 28.5 91.5 C 35.5 96.5, 44.5 97.6, 50.0 97.7"
+                    fill="none"
+                    stroke="#f5c542"
+                    strokeWidth="0.38"
+                    strokeLinecap="round"
+                    filter="url(#wr2BeamGlow)"
+                  />
+                  <path
+                    d="M 75.5 64.5 C 81.2 71.8, 80.8 83.2, 71.5 91.5 C 64.5 96.5, 55.5 97.6, 50.0 97.7"
+                    fill="none"
+                    stroke="#f5c542"
+                    strokeWidth="0.38"
+                    strokeLinecap="round"
+                    filter="url(#wr2BeamGlow)"
+                  />
+                </g>
+
+                {/* Phase 2 (0.95s): Outer amphitheatre stair step strips (left & right wings) */}
+                <g className={pulsesEnabled ? 'wr2-wave-ring2' : 'opacity-45'}>
+                  <path
+                    d="M 16.8 60.5 C 9.8 69.2, 10.2 83.5, 20.5 93.8"
+                    fill="none"
+                    stroke="#fbbf24"
+                    strokeWidth="0.34"
+                    strokeLinecap="round"
+                    filter="url(#wr2BeamGlow)"
+                  />
+                  <path
+                    d="M 83.2 60.5 C 90.2 69.2, 89.8 83.5, 79.5 93.8"
+                    fill="none"
+                    stroke="#fbbf24"
+                    strokeWidth="0.34"
+                    strokeLinecap="round"
+                    filter="url(#wr2BeamGlow)"
+                  />
+                </g>
               </g>
 
-              {/* SCREEN SURROUND CONTINUOUS BEAMS (exact polygon perimeters, synchronized slow glow) */}
+              {/* Phase 3 (1.45s): SCREEN SURROUND CONTINUOUS BEAMS (exact polygon perimeters) */}
               <g
                 data-testid="warroom-v2-screen-beams"
-                className={pulsesEnabled ? 'wr2-sync-beam' : ''}
+                className={pulsesEnabled ? 'wr2-wave-screens' : 'opacity-50'}
               >
                 <polygon
                   points={polyPoints(SCREEN_POLYGONS.menu)}
                   fill="none"
                   stroke="#f5c542"
-                  strokeWidth="0.26"
+                  strokeWidth="0.34"
                   filter="url(#wr2BeamGlow)"
                 />
                 <polygon
                   points={polyPoints(SCREEN_POLYGONS.centre)}
                   fill="none"
                   stroke="#38bdf8"
-                  strokeWidth="0.26"
+                  strokeWidth="0.34"
                   filter="url(#wr2BeamGlow)"
                 />
                 <polygon
                   points={polyPoints(SCREEN_POLYGONS.right)}
                   fill="none"
                   stroke={hasFraudVerdict ? '#fb7185' : '#f5c542'}
-                  strokeWidth="0.28"
+                  strokeWidth="0.36"
                   filter="url(#wr2BeamGlow)"
                 />
               </g>
@@ -789,7 +819,7 @@ export const WarRoomV2: React.FC<WarRoomV2Props> = ({
             <div
               data-testid="warroom-v2-logo-pulse"
               className={`absolute left-[50%] top-[74.5%] w-[19%] pointer-events-none z-10 flex items-center justify-center ${
-                pulsesEnabled ? 'wr2-sync-logo' : 'opacity-75'
+                pulsesEnabled ? 'wr2-wave-logo' : 'opacity-75'
               }`}
               style={{
                 transform: 'translate(-50%, -50%) perspective(680px) rotateX(56deg) rotateZ(-4deg)',
@@ -815,7 +845,9 @@ export const WarRoomV2: React.FC<WarRoomV2Props> = ({
             {/* ===============================================================
                 SCREEN 1: LEFT MENU — EXACT HOMOGRAPHY POLYGON
                 (6.23,6.48)(9.34,46.82)(20.02,42.86)(17.79,5.69)
-                Session items ONLY (Engagements in bottom bar; Classic removed)
+                Session items ONLY in exact left->right normal interface order:
+                FS & Fraud -> Bot Brain Scan -> Diagrams -> Evidence -> Decisions -> Report & Sign-off
+                (War Room v1 removed; Engagements in bottom bar)
                =============================================================== */}
             <nav
               aria-label="War Room v2 Session Menu"
@@ -834,46 +866,40 @@ export const WarRoomV2: React.FC<WarRoomV2Props> = ({
               {(
                 [
                   {
-                    id: 'warroom_v2',
-                    label: 'War Room',
-                    sub: isLiveRunning ? '● LIVE RUN' : `v${run?.project_version ?? 1} active`,
-                    icon: <ShieldCheck className="w-3.5 h-3.5 text-amber-300" />,
-                    active: true,
-                  },
-                  {
                     id: 'fs_fraud',
                     label: 'FS & Fraud',
                     sub: `${fsErrorsCount} FS · ${fraudRatingShort}`,
                     icon: <ShieldAlert className="w-3.5 h-3.5 text-rose-300" />,
-                    active: false,
                   },
                   {
-                    id: 'evidence',
-                    label: 'Evidence',
-                    sub: `${run?.engagement?.documents?.length ?? 0} source docs`,
-                    icon: <FileText className="w-3.5 h-3.5 text-emerald-300" />,
-                    active: false,
+                    id: 'bot_brain_scan',
+                    label: 'Bot Brain Scan',
+                    sub: `${run?.engagement?.documents?.length ?? 0} PBC docs`,
+                    icon: <FileSearch className="w-3.5 h-3.5 text-cyan-300" />,
                   },
                   {
                     id: 'diagrams',
                     label: 'Diagrams',
                     sub: `${run?.diagrams?.length ?? 0} flow views`,
                     icon: <GitMerge className="w-3.5 h-3.5 text-cyan-300" />,
-                    active: false,
                   },
                   {
-                    id: 'report_signoff',
-                    label: 'Report & Sign-off',
-                    sub: signOffGate.isSigned ? 'Signed' : `${signOffGate.totalPending} pending`,
-                    icon: <ClipboardCheck className="w-3.5 h-3.5 text-amber-300" />,
-                    active: false,
+                    id: 'evidence',
+                    label: 'Evidence',
+                    sub: `${run?.engagement?.documents?.length ?? 0} source docs`,
+                    icon: <FileText className="w-3.5 h-3.5 text-emerald-300" />,
                   },
                   {
                     id: 'decisions',
                     label: 'Decisions',
                     sub: `${signOffGate.totalPending} gate items`,
                     icon: <Scale className="w-3.5 h-3.5 text-violet-300" />,
-                    active: false,
+                  },
+                  {
+                    id: 'report_signoff',
+                    label: 'Report & Sign-off',
+                    sub: signOffGate.isSigned ? 'Signed' : `${signOffGate.totalPending} pending`,
+                    icon: <ClipboardCheck className="w-3.5 h-3.5 text-amber-300" />,
                   },
                 ] as const
               ).map((item) => (
@@ -881,11 +907,7 @@ export const WarRoomV2: React.FC<WarRoomV2Props> = ({
                   key={item.id}
                   type="button"
                   onClick={() => onNavigateTab(item.id)}
-                  className={`flex-1 w-full rounded-md border px-2 py-1 text-left flex items-center gap-2 transition hover:border-amber-300 focus:outline-none focus:ring-1 focus:ring-amber-300 ${
-                    item.active
-                      ? 'bg-amber-400/20 border-amber-300/80'
-                      : 'bg-slate-950/65 border-slate-800/80'
-                  }`}
+                  className="flex-1 w-full rounded-md border px-2 py-1 text-left flex items-center gap-2 transition hover:border-amber-300 hover:bg-amber-400/15 focus:outline-none focus:ring-1 focus:ring-amber-300 bg-slate-950/70 border-slate-800/80"
                 >
                   <span className="shrink-0">{item.icon}</span>
                   <span className="min-w-0 leading-tight">
@@ -915,7 +937,9 @@ export const WarRoomV2: React.FC<WarRoomV2Props> = ({
                 height: `${homography.centre.h}px`,
                 transformOrigin: '0 0',
                 transform: homography.centre.transform,
-                boxShadow: 'inset 0 12px 24px rgba(0,0,0,0.45), inset 0 -12px 24px rgba(0,0,0,0.45)',
+                borderRadius: '14px / 22px',
+                boxShadow:
+                  'inset 0 18px 28px rgba(0,0,0,0.52), inset 0 -18px 28px rgba(0,0,0,0.52), inset 16px 0 22px rgba(0,0,0,0.28), inset -16px 0 22px rgba(0,0,0,0.28)',
               }}
               className={`z-20 rounded-lg border p-3 flex flex-col justify-between overflow-hidden ${screenGlass}`}
             >
@@ -1213,12 +1237,12 @@ export const WarRoomV2: React.FC<WarRoomV2Props> = ({
             })}
 
             {/* ===============================================================
-                LAYER 50: HOVER TOOLTIP (FULL LABELS — NAME, ROLE, TOKENS, TOOLS)
+                LAYER 50: HOVER TOOLTIP (SOLID OPAQUE BLOCK — 100% READABLE!)
                =============================================================== */}
             {hoveredBot && (
               <div
                 role="tooltip"
-                className="absolute z-50 w-72 rounded-xl border border-amber-400/75 bg-[#040a1a]/96 p-3 shadow-2xl text-[11px] pointer-events-none"
+                className="absolute z-50 w-76 rounded-xl border-2 border-amber-400 bg-[#050c1f] p-3 shadow-[0_14px_42px_rgba(0,0,0,0.98)] text-[11px] pointer-events-none"
                 style={{
                   left: `${Math.min(72, Math.max(24, hoveredBot.xPct))}%`,
                   top: `${Math.max(12, hoveredBot.yPct - 8)}%`,
@@ -1428,101 +1452,93 @@ export const WarRoomV2: React.FC<WarRoomV2Props> = ({
                 </p>
               </div>
             )}
+            {/* ===============================================================
+                OVERLAY BOTTOM UTILITY BAR (strictly inside stage above 789px fold!)
+               =============================================================== */}
+            <footer
+              className="absolute left-2 right-2 bottom-1.5 z-30 rounded-xl border border-amber-400/35 bg-[#040a1a]/94 backdrop-blur-md px-2.5 py-1 flex flex-wrap items-center justify-between gap-2 text-[10px]"
+            >
+              <div className="flex flex-wrap items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => onNavigateTab('engagements')}
+                  className="inline-flex items-center gap-1 rounded-lg border border-amber-400/45 bg-amber-400/15 hover:bg-amber-400/25 px-2 py-0.5 font-bold text-amber-200"
+                >
+                  <FolderOpen className="w-3 h-3" /> Engagements
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onNavigateTab('tools_review_improver')}
+                  className="inline-flex items-center gap-1 rounded-lg border border-slate-700 bg-slate-950/85 hover:border-violet-400 px-2 py-0.5 font-bold text-slate-200"
+                >
+                  <Wrench className="w-3 h-3 text-violet-300" /> Tools
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onNavigateTab('settings')}
+                  className="inline-flex items-center gap-1 rounded-lg border border-slate-700 bg-slate-950/85 hover:border-amber-400 px-2 py-0.5 font-bold text-slate-200"
+                >
+                  <Settings className="w-3 h-3 text-amber-300" /> Settings
+                </button>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-1.5 font-mono text-[9.5px]">
+                <span
+                  data-testid="warroom-v2-monolith-count"
+                  className="inline-flex items-center gap-1 rounded bg-slate-950/90 border border-slate-700 px-2 py-0.5 text-cyan-200"
+                >
+                  <Layers className="w-3 h-3 text-amber-300" />
+                  Monoliths: <strong>{monolithBots.length}</strong> ({activeCount} active · {idleCount} idle)
+                </span>
+                <button
+                  type="button"
+                  onClick={() => onToggleDefaultV2(!isDefaultV2)}
+                  className={`rounded border px-1.5 py-0.5 font-bold ${
+                    isDefaultV2
+                      ? 'border-cyan-400 bg-cyan-500/25 text-cyan-100'
+                      : 'border-slate-700 bg-slate-950/85 text-slate-300'
+                  }`}
+                >
+                  {isDefaultV2 ? 'Default: v2' : 'Set v2 Default'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setHighContrast((v) => !v)}
+                  className={`rounded border px-1.5 py-0.5 font-bold ${
+                    highContrast
+                      ? 'border-amber-400 bg-amber-400/25 text-amber-100'
+                      : 'border-slate-700 bg-slate-950/85 text-slate-300'
+                  }`}
+                >
+                  <Eye className="w-2.5 h-2.5 inline mr-0.5" />
+                  {highContrast ? 'Contrast' : 'Cinematic'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setPulsesEnabled((v) => !v)}
+                  className="rounded border border-slate-700 bg-slate-950/85 px-1.5 py-0.5 text-slate-300 hover:text-white"
+                >
+                  Beams: {pulsesEnabled ? 'ON' : 'OFF'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setShowLegend((v) => !v)}
+                  className="rounded border border-slate-700 bg-slate-950/85 px-1.5 py-0.5 text-slate-300 hover:text-white"
+                >
+                  Legend
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setShowHelp((v) => !v)}
+                  aria-label="War Room v2 help"
+                  className="rounded border border-slate-700 bg-slate-950/85 px-1.5 py-0.5 text-slate-300 hover:text-white"
+                >
+                  <HelpCircle className="w-3 h-3 inline" />
+                </button>
+              </div>
+            </footer>
           </div>
         </div>
-
-        {/* ===================================================================
-            BOTTOM UTILITY BAR (docked cleanly at bottom of 1438x789 — ZERO clip!)
-           =================================================================== */}
-        <footer
-          className={`w-full shrink-0 border-t border-amber-400/25 bg-[#040a1a]/96 px-3 py-1.5 flex flex-wrap items-center justify-between gap-2 text-[10px] z-30`}
-        >
-          <div className="flex flex-wrap items-center gap-1.5">
-            <button
-              type="button"
-              onClick={() => onNavigateTab('engagements')}
-              className="inline-flex items-center gap-1 rounded-lg border border-amber-400/45 bg-amber-400/15 hover:bg-amber-400/25 px-2 py-0.5 font-bold text-amber-200"
-            >
-              <FolderOpen className="w-3 h-3" /> Engagements
-            </button>
-            <button
-              type="button"
-              onClick={() => onNavigateTab('bot_brain_scan')}
-              className="inline-flex items-center gap-1 rounded-lg border border-slate-700 bg-slate-950/80 hover:border-cyan-400 px-2 py-0.5 font-bold text-slate-200"
-            >
-              <FileSearch className="w-3 h-3 text-cyan-300" /> Bot Brain Scan
-            </button>
-            <button
-              type="button"
-              onClick={() => onNavigateTab('tools_review_improver')}
-              className="inline-flex items-center gap-1 rounded-lg border border-slate-700 bg-slate-950/80 hover:border-violet-400 px-2 py-0.5 font-bold text-slate-200"
-            >
-              <Wrench className="w-3 h-3 text-violet-300" /> Tools
-            </button>
-            <button
-              type="button"
-              onClick={() => onNavigateTab('settings')}
-              className="inline-flex items-center gap-1 rounded-lg border border-slate-700 bg-slate-950/80 hover:border-amber-400 px-2 py-0.5 font-bold text-slate-200"
-            >
-              <Settings className="w-3 h-3 text-amber-300" /> Settings
-            </button>
-          </div>
-
-          <div className="flex flex-wrap items-center gap-1.5 font-mono text-[9.5px]">
-            <span
-              data-testid="warroom-v2-monolith-count"
-              className="inline-flex items-center gap-1 rounded bg-slate-950/85 border border-slate-700 px-2 py-0.5 text-cyan-200"
-            >
-              <Layers className="w-3 h-3 text-amber-300" />
-              Monoliths: <strong>{monolithBots.length}</strong> ({activeCount} active · {idleCount} idle)
-            </span>
-            <button
-              type="button"
-              onClick={() => onToggleDefaultV2(!isDefaultV2)}
-              className={`rounded border px-1.5 py-0.5 font-bold ${
-                isDefaultV2
-                  ? 'border-cyan-400 bg-cyan-500/25 text-cyan-100'
-                  : 'border-slate-700 bg-slate-950/80 text-slate-300'
-              }`}
-            >
-              {isDefaultV2 ? 'Default: v2' : 'Set v2 Default'}
-            </button>
-            <button
-              type="button"
-              onClick={() => setHighContrast((v) => !v)}
-              className={`rounded border px-1.5 py-0.5 font-bold ${
-                highContrast
-                  ? 'border-amber-400 bg-amber-400/25 text-amber-100'
-                  : 'border-slate-700 bg-slate-950/80 text-slate-300'
-              }`}
-            >
-              <Eye className="w-2.5 h-2.5 inline mr-0.5" />
-              {highContrast ? 'Contrast' : 'Cinematic'}
-            </button>
-            <button
-              type="button"
-              onClick={() => setPulsesEnabled((v) => !v)}
-              className="rounded border border-slate-700 bg-slate-950/80 px-1.5 py-0.5 text-slate-300 hover:text-white"
-            >
-              Beams: {pulsesEnabled ? 'ON' : 'OFF'}
-            </button>
-            <button
-              type="button"
-              onClick={() => setShowLegend((v) => !v)}
-              className="rounded border border-slate-700 bg-slate-950/80 px-1.5 py-0.5 text-slate-300 hover:text-white"
-            >
-              Legend
-            </button>
-            <button
-              type="button"
-              onClick={() => setShowHelp((v) => !v)}
-              aria-label="War Room v2 help"
-              className="rounded border border-slate-700 bg-slate-950/80 px-1.5 py-0.5 text-slate-300 hover:text-white"
-            >
-              <HelpCircle className="w-3 h-3 inline" />
-            </button>
-          </div>
-        </footer>
       </div>
 
       {/* =====================================================================

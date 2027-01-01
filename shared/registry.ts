@@ -1,6 +1,6 @@
 import type { BotAssignment, BotRoleId, WorkerRole } from './schemas.js';
 
-export const FORSE_APP_VERSION = 'v1.8.0';
+export const FORSE_APP_VERSION = 'v1.8.1';
 export const FORSE_BASELINE_VERSION = 'v1.1.68';
 export const DEFAULT_GEMINI_MODEL = 'gemini-3.5-flash-lite';
 export const USD_TO_EUR = 0.92;
@@ -14,6 +14,20 @@ export interface AppReleaseChangelogEntry {
 }
 
 export const APP_RELEASE_CHANGELOG: AppReleaseChangelogEntry[] = [
+  {
+    version: 'v1.8.1',
+    date: '2027-01-01',
+    type: 'tweak',
+    summary:
+      'War Room v2 lights & UX fix: removed yellow cross arcs over the table logo, aligned continuous pavilion strips strictly to the amphitheatre step geometry, added outward-travelling synchronized pulse wave (Logo -> Table Rim & Inner Steps -> Outer Steps -> Screen Surrounds), overlaid bottom utility bar cleanly above the 1438x789 fold, enhanced centre cylindrical screen shading, shifted back-tier monoliths clear of screen borders, made hover tooltip 100% solid opaque, and aligned left tilted menu top-to-bottom with normal interface order (FS & Fraud, Bot Brain Scan, Diagrams, Evidence, Decisions, Report & Sign-off; War Room v1 removed).',
+    files_changed: [
+      'src/components/WarRoomV2.tsx',
+      'shared/registry.ts',
+      'package.json',
+      'README.md',
+      'tests/forse.acceptance.test.ts',
+    ],
+  },
   {
     version: 'v1.8.0',
     date: '2027-01-01',
