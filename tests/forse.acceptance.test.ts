@@ -1411,7 +1411,7 @@ describe('Forse v2 — Comprehensive Acceptance Suite (All 6 Real Sets, Self-Imp
       const pilotRes = await fetch(`${base}/api/pilot-instructions`).then((r) => r.json());
       expect(pilotRes.files_count).toBe(15);
       expect(pilotRes.expected_files_count).toBe(15);
-      expect(pilotRes.app_version).toBe('v1.7.1');
+      expect(pilotRes.app_version).toBe('v1.7.2');
       expect(pilotRes.canary_verification?.blind_canary_status).toBe('PASS');
       expect(pilotRes.canary_verification?.summary).toContain('WORKER_REASONING_CANARY_MARKER_99182');
       expect(pilotRes.pilot_status).toBe('candidate_awaiting_gate_and_approval');
@@ -1438,7 +1438,7 @@ describe('Forse v2 — Comprehensive Acceptance Suite (All 6 Real Sets, Self-Imp
 
       // 4. Registry export has 49 bots (47 + personnel_payroll + reviewer_personnel_payroll), verbatim pilot instruction_text, canReadGroundTruth=false
       const exportRes = await fetch(`${base}/api/registry/export.json`).then((r) => r.json());
-      expect(exportRes.forse_version).toBe('v1.7.1');
+      expect(exportRes.forse_version).toBe('v1.7.2');
       expect(exportRes.total_bots).toBe(49);
       const o2cW = exportRes.bots.find((b: any) => b.role === 'o2c_worker');
       const o2cR = exportRes.bots.find((b: any) => b.role === 'o2c_reviewer');
@@ -1464,7 +1464,7 @@ describe('Forse v2 — Comprehensive Acceptance Suite (All 6 Real Sets, Self-Imp
         if (runState.status === 'awaiting_human_signoff' || runState.status === 'completed') break;
         await new Promise((r) => setTimeout(r, 30));
       }
-      expect(runState.app_version).toBe('v1.7.1');
+      expect(runState.app_version).toBe('v1.7.2');
       expect(runState.materiality_setting_label).toContain('No materiality set — fraud reported without threshold');
       expect(runState.prompt_assembly_log.length).toBe(6);
       const revLog = runState.prompt_assembly_log.find((p: any) => p.role === 'reviewer_process_audit');
@@ -1478,9 +1478,9 @@ describe('Forse v2 — Comprehensive Acceptance Suite (All 6 Real Sets, Self-Imp
 
       // 6. Changelog endpoint returns v1.5.0 + v1.4.2 + v1.4.1 + v1.4.0 + v1.1.68 baseline
       const chg = await fetch(`${base}/api/changelog`).then((r) => r.json());
-      expect(chg.app_version).toBe('v1.7.1');
+      expect(chg.app_version).toBe('v1.7.2');
       expect(chg.baseline_version).toBe('v1.1.68');
-      expect(chg.changelog.some((c: any) => c.version === 'v1.7.1' && c.type === 'tweak')).toBe(true);
+      expect(chg.changelog.some((c: any) => c.version === 'v1.7.2' && c.type === 'tweak')).toBe(true);
       expect(chg.changelog.some((c: any) => c.version === 'v1.5.0' && c.type === 'functionality')).toBe(true);
       expect(chg.changelog.some((c: any) => c.version === 'v1.4.2' && c.type === 'tweak')).toBe(true);
       expect(chg.changelog.some((c: any) => c.version === 'v1.4.0' && c.type === 'functionality')).toBe(true);

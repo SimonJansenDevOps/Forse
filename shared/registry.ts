@@ -1,6 +1,6 @@
 import type { BotAssignment, BotRoleId, WorkerRole } from './schemas.js';
 
-export const FORSE_APP_VERSION = 'v1.7.1';
+export const FORSE_APP_VERSION = 'v1.7.2';
 export const FORSE_BASELINE_VERSION = 'v1.1.68';
 export const DEFAULT_GEMINI_MODEL = 'gemini-3.5-flash-lite';
 export const USD_TO_EUR = 0.92;
@@ -14,6 +14,20 @@ export interface AppReleaseChangelogEntry {
 }
 
 export const APP_RELEASE_CHANGELOG: AppReleaseChangelogEntry[] = [
+  {
+    version: 'v1.7.2',
+    date: '2027-01-01',
+    type: 'tweak',
+    summary:
+      'War Room v2 1438x789 viewport polish: fitted pavilion + bottom utility bar cleanly inside 1438x789 (zero offscreen clipping), eliminated LP02/Verdict Spotlight overlap, removed FRAUD RATING & left menu sublabel truncation, and enabled table communication & stair light pulses by default.',
+    files_changed: [
+      'src/components/WarRoomV2.tsx',
+      'shared/registry.ts',
+      'package.json',
+      'README.md',
+      'tests/forse.acceptance.test.ts',
+    ],
+  },
   {
     version: 'v1.7.1',
     date: '2027-01-01',

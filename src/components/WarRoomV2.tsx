@@ -173,18 +173,18 @@ const PAVILION_MONOLITH_SLOTS: Array<{ x: number; y: number }> = [
   { x: 19.2, y: 63.0 },
   { x: 79.2, y: 58.5 },
   { x: 84.2, y: 63.5 },
-  // Upper back pavilion arc (below screens)
+  // Upper back pavilion arc (below screens — strict clearance below Right Verdict Spotlight)
   { x: 47.5, y: 45.2 },
   { x: 42.0, y: 45.5 },
   { x: 53.2, y: 45.2 },
   { x: 36.2, y: 46.2 },
   { x: 59.0, y: 46.0 },
   { x: 30.5, y: 47.5 },
-  { x: 64.8, y: 47.5 },
+  { x: 64.5, y: 49.5 },
   { x: 25.0, y: 49.5 },
-  { x: 71.0, y: 49.2 },
-  { x: 76.8, y: 51.5 },
-  { x: 82.5, y: 54.2 },
+  { x: 71.0, y: 51.8 },
+  { x: 76.8, y: 53.8 },
+  { x: 82.8, y: 56.5 },
 ];
 
 /**
@@ -300,13 +300,7 @@ export const WarRoomV2: React.FC<WarRoomV2Props> = ({
   const [hoveredBot, setHoveredBot] = useState<ActiveBotNode | null>(null);
   const [selectedBot, setSelectedBot] = useState<ActiveBotNode | null>(null);
   const [highContrast, setHighContrast] = useState(false);
-  const [pulsesEnabled, setPulsesEnabled] = useState(() => {
-    try {
-      return !window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-    } catch {
-      return true;
-    }
-  });
+  const [pulsesEnabled, setPulsesEnabled] = useState(true);
   const [showLegend, setShowLegend] = useState(false);
   const [showHelp, setShowHelp] = useState(false);
 
@@ -435,6 +429,12 @@ export const WarRoomV2: React.FC<WarRoomV2Props> = ({
   const blockedCount = useMemo(() => (run?.reviews ?? []).filter((r) => r.verdict === 'reject').length, [run]);
   const exposure = useMemo(() => computeCanonicalExposureBreakdown(confirmedFindings), [confirmedFindings]);
   const fraudRating = useMemo(() => deriveCanonicalFraudRating(run), [run]);
+  const fraudRatingShort = useMemo(() => {
+    if (fraudRating === 'HIGH_CONFIRMED_EXPOSURE') return 'HIGH CONFIRMED';
+    if (fraudRating === 'HIGH_OPPORTUNITY') return 'HIGH OPP.';
+    if (fraudRating === 'MEDIUM_UNKNOWN') return 'MEDIUM';
+    return fraudRating.replace(/_/g, ' ');
+  }, [fraudRating]);
   const signOffGate = useMemo(() => computeSignOffGate(run), [run]);
 
   const fsErrorsCount = confirmedFindings.filter((f) => f.finding_type === 'fs_error').length;
@@ -467,7 +467,7 @@ export const WarRoomV2: React.FC<WarRoomV2Props> = ({
       {/* =====================================================================
           DESKTOP 16:9 PAVILION STAGE (fits 1438x789 cleanly with ZERO overlap)
          ===================================================================== */}
-      <div className="hidden md:block relative w-full h-[calc(100vh-106px)] min-h-[620px] max-h-[1080px] max-w-[1920px] mx-auto overflow-hidden">
+      <div className="hidden md:block relative w-full h-[calc(100vh-142px)] min-h-[560px] max-h-[1080px] mx-auto overflow-hidden">
         {/* CLEAN PLATE IMAGE (/warroom-v2.webp — warroom (1).webp) */}
         <img
           src="/warroom-v2.webp"
@@ -656,7 +656,7 @@ export const WarRoomV2: React.FC<WarRoomV2Props> = ({
               {
                 id: 'fs_fraud',
                 label: 'FS & Fraud',
-                sub: `${fsErrorsCount} FS · ${fraudRating}`,
+                sub: `${fsErrorsCount} FS · ${fraudRatingShort}`,
                 icon: <ShieldAlert className="w-3.5 h-3.5 text-rose-300" />,
                 active: false,
               },
@@ -837,19 +837,19 @@ export const WarRoomV2: React.FC<WarRoomV2Props> = ({
         </section>
 
         {/* ===================================================================
-            RIGHT VERDICT SPOTLIGHT SCREEN (x: 66.8–93.5%, y: 6.8–45.5%)
+            RIGHT VERDICT SPOTLIGHT SCREEN (x: 66.8–93.5%, y: 6.2–42.7%)
            =================================================================== */}
         <section
           aria-label="Verdict Exposure and Single Human Gate Spotlight"
-          className={`absolute left-[66.8%] top-[7.0%] w-[26.6%] h-[38.8%] z-20 rounded-xl border p-3 flex flex-col justify-between overflow-hidden ${screenGlass}`}
+          className={`absolute left-[66.8%] top-[6.2%] w-[26.6%] h-[36.5%] z-20 rounded-xl border p-2.5 flex flex-col justify-between overflow-hidden ${screenGlass}`}
           style={{ transform: 'perspective(950px) rotateY(-11deg) skewY(1.8deg)' }}
         >
-          <div className="flex items-center justify-between gap-2 border-b border-amber-400/25 pb-1.5">
-            <span className="font-mono text-[10.5px] font-extrabold uppercase tracking-wider text-amber-300">
+          <div className="flex items-center justify-between gap-2 border-b border-amber-400/25 pb-1">
+            <span className="font-mono text-[10px] font-extrabold uppercase tracking-wider text-amber-300">
               Verdict Spotlight
             </span>
             <span
-              className={`rounded px-2 py-0.5 font-mono text-[10px] font-black border ${
+              className={`rounded px-2 py-0.5 font-mono text-[9.5px] font-black border ${
                 verdict === 'TRUE_FRAUD'
                   ? 'border-rose-400 bg-rose-500/25 text-rose-200'
                   : verdict === 'CLEAN'
@@ -861,26 +861,26 @@ export const WarRoomV2: React.FC<WarRoomV2Props> = ({
             </span>
           </div>
 
-          <div className="grid grid-cols-2 gap-1.5 my-1.5 text-[10.5px]">
-            <div className="rounded-lg bg-slate-950/75 border border-slate-800 p-1.5">
-              <div className="font-mono text-[8.5px] text-slate-400">FRAUD RATING</div>
-              <div className="font-extrabold text-rose-300 truncate">{fraudRating}</div>
+          <div className="grid grid-cols-2 gap-1.5 my-1 text-[10px]">
+            <div className="rounded-lg bg-slate-950/75 border border-slate-800 p-1.5" title={fraudRating}>
+              <div className="font-mono text-[8px] text-slate-400">FRAUD RATING</div>
+              <div className="font-extrabold text-rose-300">{fraudRatingShort}</div>
             </div>
             <div className="rounded-lg bg-slate-950/75 border border-slate-800 p-1.5">
-              <div className="font-mono text-[8.5px] text-slate-400">EXPOSURE (DEDUP)</div>
+              <div className="font-mono text-[8px] text-slate-400">EXPOSURE (DEDUP)</div>
               <div className="font-extrabold text-amber-200">
                 €{Math.round(exposure.headline_eur).toLocaleString('en-US')}
               </div>
             </div>
             <div className="rounded-lg bg-slate-950/75 border border-slate-800 p-1.5">
-              <div className="font-mono text-[8.5px] text-slate-400">CONFIRMED / BLOCKED</div>
+              <div className="font-mono text-[8px] text-slate-400">CONFIRMED / BLOCKED</div>
               <div className="font-extrabold text-white">
                 <span className="text-emerald-300">{confirmedFindings.length}</span> /{' '}
                 <span className="text-orange-300">{blockedCount}</span>
               </div>
             </div>
             <div className="rounded-lg bg-slate-950/75 border border-slate-800 p-1.5">
-              <div className="font-mono text-[8.5px] text-slate-400">FS ERR / HALLUC.</div>
+              <div className="font-mono text-[8px] text-slate-400">FS ERR / HALLUC.</div>
               <div className="font-extrabold text-white">
                 <span className="text-cyan-300">{fsErrorsCount}</span> /{' '}
                 <span className="text-emerald-300">0</span>
@@ -888,9 +888,9 @@ export const WarRoomV2: React.FC<WarRoomV2Props> = ({
             </div>
           </div>
 
-          {/* Top Confirmed Findings (clickable to Evidence) */}
-          <div className="flex-1 overflow-y-auto space-y-1 text-[10px]">
-            {confirmedFindings.slice(0, 3).map((f) => (
+          {/* Top Confirmed Findings (clickable to Evidence — strictly 2 visible, zero clipping) */}
+          <div className="flex-1 overflow-y-auto space-y-1 text-[9.5px]">
+            {confirmedFindings.slice(0, 2).map((f) => (
               <button
                 key={f.id}
                 type="button"
@@ -900,13 +900,13 @@ export const WarRoomV2: React.FC<WarRoomV2Props> = ({
                 <div className="flex items-center justify-between gap-1">
                   <span className="font-bold text-white truncate">{f.title}</span>
                   {f.amount > 0 && (
-                    <span className="font-mono text-[9.5px] text-amber-300 shrink-0">
+                    <span className="font-mono text-[9px] text-amber-300 shrink-0">
                       €{f.amount.toLocaleString('en-US')}
                     </span>
                   )}
                 </div>
-                <div className="font-mono text-[9px] text-cyan-300 truncate">
-                  Refs: {(f.evidence_refs ?? []).slice(0, 3).join(', ') || 'Cited'}
+                <div className="font-mono text-[8.5px] text-cyan-300 truncate">
+                  Refs: {(f.evidence_refs ?? []).slice(0, 2).join(', ') || 'Cited'}
                 </div>
               </button>
             ))}

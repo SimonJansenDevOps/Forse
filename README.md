@@ -4,7 +4,7 @@
 
 - **Live Application:** [https://forse.volundstudio.com](https://forse.volundstudio.com)
 - **Public Repository:** [https://github.com/SimonJansenDevOps/Forse](https://github.com/SimonJansenDevOps/Forse)
-- **Current Release:** `v1.7.1`
+- **Current Release:** `v1.7.2`
 
 ---
 
