@@ -1,6 +1,6 @@
 import type { BotAssignment, BotRoleId, WorkerRole } from './schemas.js';
 
-export const FORSE_APP_VERSION = 'v1.7.2';
+export const FORSE_APP_VERSION = 'v1.8.0';
 export const FORSE_BASELINE_VERSION = 'v1.1.68';
 export const DEFAULT_GEMINI_MODEL = 'gemini-3.5-flash-lite';
 export const USD_TO_EUR = 0.92;
@@ -14,6 +14,22 @@ export interface AppReleaseChangelogEntry {
 }
 
 export const APP_RELEASE_CHANGELOG: AppReleaseChangelogEntry[] = [
+  {
+    version: 'v1.8.0',
+    date: '2027-01-01',
+    type: 'functionality',
+    summary:
+      'War Room v2 Final Placement (warroombackdrop.webp + forse-logo-transparent.png + WARROOM-OVERLAY-PLACEMENT (2).md): exact 16:9 aspect-locked stage (zero stretch/zoom), mathematical 3D projective homography (CSS matrix3d) warping Menu, Centre (with cylindrical curve shading), and Right screens into their exact 4-corner polygons with transformed hover/click hit-testing; exact 49 registry monoliths across 17/16/16 pavilion tiers (active animated amplitude-driven ECG, idle dim flatline, frames off, 2-letter+2-digit callsigns); transparent runtime logo pulsing at table centre synchronized with continuous pavilion level beams and screen surround beam strips.',
+    files_changed: [
+      'public/warroombackdrop.webp',
+      'public/forse-logo-transparent.png',
+      'src/components/WarRoomV2.tsx',
+      'shared/registry.ts',
+      'package.json',
+      'README.md',
+      'tests/forse.acceptance.test.ts',
+    ],
+  },
   {
     version: 'v1.7.2',
     date: '2027-01-01',

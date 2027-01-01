@@ -1,7 +1,6 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Activity,
-  CheckCircle2,
   ClipboardCheck,
   Cpu,
   Eye,
@@ -60,12 +59,13 @@ export interface WarRoomV2Props {
   onOpenRerunConfirm?: () => void;
 }
 
-interface ActiveBotNode {
+interface MonolithBotNode {
   role: BotRoleId;
   callsign: string;
   name: string;
   shortRole: string;
   layer: string;
+  active: boolean;
   status: string;
   activity: string;
   tokensIn: number;
@@ -81,13 +81,101 @@ interface ActiveBotNode {
   hasConfirmed: boolean;
   hasRejected: boolean;
   isReviewer: boolean;
+  tier: 'back' | 'mid' | 'front';
   xPct: number;
   yPct: number;
 }
 
 /**
+ * Exact screen polygons from WARROOM-OVERLAY-PLACEMENT (2).md (% TL, BL, BR, TR)
+ */
+export const SCREEN_POLYGONS = {
+  menu: {
+    tl: [6.23, 6.48] as const,
+    bl: [9.34, 46.82] as const,
+    br: [20.02, 42.86] as const,
+    tr: [17.79, 5.69] as const,
+  },
+  centre: {
+    tl: [23.13, 8.07] as const,
+    bl: [24.47, 39.70] as const,
+    br: [60.94, 38.91] as const,
+    tr: [62.28, 7.28] as const,
+  },
+  right: {
+    tl: [66.73, 9.65] as const,
+    bl: [67.62, 37.33] as const,
+    br: [90.75, 45.24] as const,
+    tr: [94.31, 6.48] as const,
+  },
+};
+
+/**
+ * Solves the exact 2D projective homography mapping rectangle (0,0)-(w,0)-(w,h)-(0,h)
+ * to arbitrary 4-corner screen polygon (TL, TR, BR, BL) in stage pixels, returning CSS matrix3d(...).
+ * Browser hover/click/scroll hit-testing is automatically transformed by CSS matrix3d!
+ */
+function computeHomographyMatrix3d(
+  w: number,
+  h: number,
+  tl: readonly [number, number],
+  tr: readonly [number, number],
+  br: readonly [number, number],
+  bl: readonly [number, number],
+): string {
+  const src: Array<[number, number]> = [
+    [0, 0],
+    [w, 0],
+    [w, h],
+    [0, h],
+  ];
+  const dst: Array<[number, number]> = [
+    [tl[0], tl[1]],
+    [tr[0], tr[1]],
+    [br[0], br[1]],
+    [bl[0], bl[1]],
+  ];
+
+  // Build 8x9 augmented matrix A * x = b
+  const A: number[][] = [];
+  for (let i = 0; i < 4; i++) {
+    const [sx, sy] = src[i]!;
+    const [dx, dy] = dst[i]!;
+    A.push([sx, sy, 1, 0, 0, 0, -dx * sx, -dx * sy, dx]);
+    A.push([0, 0, 0, sx, sy, 1, -dy * sx, -dy * sy, dy]);
+  }
+
+  // Gaussian elimination with partial pivoting
+  for (let col = 0; col < 8; col++) {
+    let maxRow = col;
+    for (let row = col + 1; row < 8; row++) {
+      if (Math.abs(A[row]![col]!) > Math.abs(A[maxRow]![col]!)) maxRow = row;
+    }
+    [A[col], A[maxRow]] = [A[maxRow]!, A[col]!];
+    const pivot = A[col]![col]!;
+    if (Math.abs(pivot) < 1e-12) return 'none';
+    for (let k = col; k < 9; k++) A[col]![k]! /= pivot;
+    for (let row = 0; row < 8; row++) {
+      if (row === col) continue;
+      const factor = A[row]![col]!;
+      for (let k = col; k < 9; k++) A[row]![k]! -= factor * A[col]![k]!;
+    }
+  }
+
+  const [a, b, c, d, e, f, g, hh] = A.map((r) => r[8]!);
+  // CSS matrix3d is column-major 4x4: [m11, m12, 0, m14, m21, m22, 0, m24, 0, 0, 1, 0, m41, m42, 0, 1]
+  const vals = [
+    a, d, 0, g,
+    b, e, 0, hh,
+    0, 0, 1, 0,
+    c, f, 0, 1,
+  ].map((v) => (Number.isFinite(v) ? Number(v.toFixed(8)) : 0));
+
+  return `matrix3d(${vals.join(',')})`;
+}
+
+/**
  * Deterministic 2-letter + 2-digit Callsign Registry Map for all 49 Forse roles.
- * Ensures zero ambiguity, zero truncation on frameless monoliths, and instant lookup.
  */
 export const BOT_CALLSIGN_MAP: Record<string, string> = {
   team_leader: 'TL01',
@@ -141,75 +229,42 @@ function getCallsignForRole(role: BotRoleId, idx: number): string {
 }
 
 /**
- * Pavilion monolith arc coordinates aligned directly over warroom (1).webp monolith faces.
- * Strictly avoids Left Tilted Menu (x < 21.5%, y < 49%), Centre Screen (y < 43.5%),
- * Right Verdict Screen (x > 66%, y < 47.5%), and Central Oval Table (x 29–71%, y 60–94%).
+ * Generates EXACTLY 49 pavilion monolith positions in 3 curved tiers behind the table:
+ * - Back tier: 17 monoliths (x: 20.0 -> 82.6%, y: 40.5 -> 45.8%)
+ * - Middle tier: 16 monoliths (x: 24.4 -> 78.6%, y: 47.0 -> 53.0%)
+ * - Front tier: 16 monoliths (x: 26.8 -> 75.8%, y: 53.8 -> 62.2%)
+ * Zero monoliths on table corners/edges or useless right angles; ordered centre-outward
+ * so active bots occupy prime central monoliths and idle bots sit cleanly along the outer arc!
  */
-const PAVILION_MONOLITH_SLOTS: Array<{ x: number; y: number }> = [
-  // Front inner pavilion rim (above & beside oval table)
-  { x: 47.5, y: 55.5 },
-  { x: 41.5, y: 56.0 },
-  { x: 53.5, y: 55.5 },
-  { x: 35.5, y: 57.5 },
-  { x: 59.5, y: 56.5 },
-  { x: 30.2, y: 60.5 },
-  { x: 65.5, y: 58.2 },
-  { x: 26.8, y: 66.0 },
-  { x: 71.5, y: 60.5 },
-  { x: 23.0, y: 73.0 },
-  { x: 76.5, y: 64.5 },
-  { x: 80.8, y: 70.0 },
-  // Middle pavilion arc
-  { x: 44.5, y: 49.5 },
-  { x: 50.5, y: 49.5 },
-  { x: 38.5, y: 50.2 },
-  { x: 56.5, y: 50.0 },
-  { x: 32.8, y: 51.8 },
-  { x: 62.5, y: 51.2 },
-  { x: 27.5, y: 54.0 },
-  { x: 68.2, y: 53.0 },
-  { x: 23.2, y: 57.8 },
-  { x: 74.0, y: 55.2 },
-  { x: 19.2, y: 63.0 },
-  { x: 79.2, y: 58.5 },
-  { x: 84.2, y: 63.5 },
-  // Upper back pavilion arc (below screens — strict clearance below Right Verdict Spotlight)
-  { x: 47.5, y: 45.2 },
-  { x: 42.0, y: 45.5 },
-  { x: 53.2, y: 45.2 },
-  { x: 36.2, y: 46.2 },
-  { x: 59.0, y: 46.0 },
-  { x: 30.5, y: 47.5 },
-  { x: 64.5, y: 49.5 },
-  { x: 25.0, y: 49.5 },
-  { x: 71.0, y: 51.8 },
-  { x: 76.8, y: 53.8 },
-  { x: 82.8, y: 56.5 },
-];
+function buildExact49PavilionSlots(): Array<{ x: number; y: number; tier: 'back' | 'mid' | 'front' }> {
+  const makeArc = (
+    count: number,
+    tier: 'back' | 'mid' | 'front',
+    xStart: number,
+    xEnd: number,
+    yCenter: number,
+    yEdgeLift: number,
+  ) => {
+    const raw: Array<{ x: number; y: number; tier: 'back' | 'mid' | 'front' }> = [];
+    for (let i = 0; i < count; i++) {
+      const t = count === 1 ? 0.5 : i / (count - 1);
+      const u = (t - 0.5) * 2; // -1 .. +1
+      const x = xStart + (xEnd - xStart) * t;
+      // Curved amphitheatre arc: slightly deeper at center, curving gently downward on wings
+      const y = yCenter + yEdgeLift * (u * u);
+      raw.push({ x: Number(x.toFixed(2)), y: Number(y.toFixed(2)), tier });
+    }
+    // Order centre-outward so active bots land prominently at centre-front first
+    return raw.sort((a, b) => Math.abs(a.x - 50.5) - Math.abs(b.x - 50.5));
+  };
 
-/**
- * Stair lights pulse coordinates (config-driven % points along the glowing amber
- * amphitheatre stair rings in warroom (1).webp — subtle staggered runtime pulse).
- */
-export const STAIR_LIGHT_POINTS: Array<{ x: number; y: number; delaySec: number }> = [
-  // Left amphitheatre steps
-  { x: 10.5, y: 62.5, delaySec: 0.0 },
-  { x: 7.2, y: 71.0, delaySec: 0.25 },
-  { x: 12.2, y: 76.5, delaySec: 0.5 },
-  { x: 16.0, y: 83.0, delaySec: 0.75 },
-  { x: 21.5, y: 88.5, delaySec: 1.0 },
-  { x: 29.0, y: 92.5, delaySec: 1.25 },
-  // Lower central table rim stair lights
-  { x: 41.0, y: 95.2, delaySec: 1.5 },
-  { x: 50.0, y: 95.6, delaySec: 1.75 },
-  { x: 59.5, y: 94.8, delaySec: 2.0 },
-  // Right amphitheatre steps
-  { x: 71.0, y: 91.5, delaySec: 2.25 },
-  { x: 79.5, y: 87.2, delaySec: 2.5 },
-  { x: 86.2, y: 81.5, delaySec: 2.75 },
-  { x: 91.5, y: 74.5, delaySec: 3.0 },
-  { x: 93.2, y: 66.5, delaySec: 3.25 },
-];
+  const front16 = makeArc(16, 'front', 26.8, 75.8, 53.8, 8.2);
+  const mid16 = makeArc(16, 'mid', 24.4, 78.6, 47.2, 5.8);
+  const back17 = makeArc(17, 'back', 20.0, 82.6, 41.8, 4.4);
+  return [...front16, ...mid16, ...back17];
+}
+
+export const PAVILION_49_SLOTS = buildExact49PavilionSlots();
 
 function formatCompactTokens(n: number): string {
   if (n >= 1000) return `${(n / 1000).toFixed(1)}k`;
@@ -217,8 +272,9 @@ function formatCompactTokens(n: number): string {
 }
 
 /**
- * Original animated ECG Heartbeat waveform with dynamic amplitude driven by
- * real tokens/sec throughput and bot status (fraud spike, working burst, confirm wave, flatline).
+ * Original animated ECG Heartbeat waveform:
+ * - Active bots: dynamic amplitude driven by tokens/sec & status (fraud spike, working burst, confirm wave)
+ * - Idle bots: dim flatline
  */
 const AnimatedEcgTrace: React.FC<{
   mode: 'working' | 'fraud' | 'confirm' | 'rejected' | 'idle';
@@ -234,9 +290,8 @@ const AnimatedEcgTrace: React.FC<{
           ? '#fbbf24'
           : mode === 'rejected'
             ? '#f97316'
-            : '#64748b';
+            : '#475569';
 
-  // Amplitude scales meaningfully with tokens/sec rate (4px baseline -> up to 11px spike)
   const amp =
     mode === 'idle'
       ? 0
@@ -258,15 +313,16 @@ const AnimatedEcgTrace: React.FC<{
           ? `M0,12 L14,12 L18,${yLo} L22,${yHi} L26,12 L44,12 L48,${yLo} L52,${yHi} L56,12 L72,12`
           : `M0,12 L12,12 L16,${yMidHi} L20,${yHi} L24,${yLo} L28,${yMidLo} L32,12 L46,12 L50,${yMidHi} L54,${yHi} L58,${yLo} L62,12 L72,12`;
 
-  const dur = mode === 'working' ? '1.1s' : mode === 'fraud' ? '0.9s' : '2.2s';
+  const dur = mode === 'working' ? '1.1s' : mode === 'fraud' ? '0.9s' : '2.4s';
 
   return (
-    <svg viewBox="0 0 72 24" className="w-full h-3.5 overflow-visible" aria-hidden="true">
+    <svg viewBox="0 0 72 24" className="w-full h-3 overflow-visible" aria-hidden="true">
       <path
         d={path}
         fill="none"
         stroke={stroke}
-        strokeWidth={mode === 'idle' ? 1.1 : 1.75}
+        strokeWidth={mode === 'idle' ? 0.9 : 1.75}
+        strokeOpacity={mode === 'idle' ? 0.45 : 0.95}
         strokeLinecap="round"
         strokeLinejoin="round"
         strokeDasharray={animate && mode !== 'idle' ? '72' : undefined}
@@ -297,14 +353,32 @@ export const WarRoomV2: React.FC<WarRoomV2Props> = ({
   onStopRun,
   onOpenRerunConfirm,
 }) => {
-  const [hoveredBot, setHoveredBot] = useState<ActiveBotNode | null>(null);
-  const [selectedBot, setSelectedBot] = useState<ActiveBotNode | null>(null);
+  const stageRef = useRef<HTMLDivElement | null>(null);
+  const [stageSize, setStageSize] = useState<{ w: number; h: number }>({ w: 1280, h: 720 });
+  const [hoveredBot, setHoveredBot] = useState<MonolithBotNode | null>(null);
+  const [selectedBot, setSelectedBot] = useState<MonolithBotNode | null>(null);
   const [highContrast, setHighContrast] = useState(false);
   const [pulsesEnabled, setPulsesEnabled] = useState(true);
   const [showLegend, setShowLegend] = useState(false);
   const [showHelp, setShowHelp] = useState(false);
 
-  // Keyboard Escape closes evidence drawer / help modal
+  // Measure exact 16:9 stage dimensions for pixel-perfect 3D homography matrices
+  useEffect(() => {
+    const el = stageRef.current;
+    if (!el) return;
+    const update = () => {
+      const rect = el.getBoundingClientRect();
+      if (rect.width > 0 && rect.height > 0) {
+        setStageSize({ w: rect.width, h: rect.height });
+      }
+    };
+    update();
+    const ro = new ResizeObserver(update);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+
+  // Keyboard Escape closes drawer / help
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
@@ -317,61 +391,41 @@ export const WarRoomV2: React.FC<WarRoomV2Props> = ({
   }, []);
 
   const registryList = useMemo(() => createDefaultRegistry(), []);
-  const roleMetaMap = useMemo(() => new Map(registryList.map((a) => [a.role, a])), [registryList]);
-  const totalRegistryBots = registryList.length;
 
-  // Build ONLY real active bots from the current run (zero imaginary bots)
-  const activeBots: ActiveBotNode[] = useMemo(() => {
-    if (!run) return [];
-    const bsMap = run.bot_states ?? {};
+  // Exact 49 registry monoliths (active bots animated first on prime center slots; idle bots dim flat on outer slots)
+  const monolithBots: MonolithBotNode[] = useMemo(() => {
+    const bsMap = run?.bot_states ?? {};
     const jobRoles = new Set<string>();
-    for (const j of run.jobs ?? []) {
+    for (const j of run?.jobs ?? []) {
       if (j.worker_role) jobRoles.add(j.worker_role);
       if (j.reviewer_role) jobRoles.add(j.reviewer_role);
     }
 
-    const confirmedIds = new Set(run.coordinator_report?.confirmed_finding_ids ?? []);
-    const rejectedIds = new Set(run.coordinator_report?.rejected_finding_ids ?? []);
+    const confirmedIds = new Set(run?.coordinator_report?.confirmed_finding_ids ?? []);
+    const rejectedIds = new Set(run?.coordinator_report?.rejected_finding_ids ?? []);
+    const runDurSec = Math.max(1, (run?.duration_ms ?? 10000) / 1000);
 
-    const activeRoles: BotRoleId[] = [];
-    const orderedRoles: BotRoleId[] = [
-      'team_leader',
-      'confirmation_bot',
-      'coordinator',
-      'final_reviewer',
-      ...(Object.keys(bsMap).filter(
-        (r) => !['team_leader', 'confirmation_bot', 'coordinator', 'final_reviewer'].includes(r),
-      ) as BotRoleId[]),
-    ];
-
-    for (const role of orderedRoles) {
+    const rawNodes = registryList.slice(0, 49).map((reg, idx) => {
+      const role = reg.role;
       const bs = bsMap[role];
-      if (!bs) continue;
-      const usedInRun =
-        (bs.tokens?.totalTokens ?? 0) > 0 ||
-        bs.status !== 'idle' ||
-        jobRoles.has(role) ||
-        (run.findings ?? []).some((f) => f.worker_role === role) ||
-        (run.reviews ?? []).some((rev) => rev.reviewer_role === role);
-      if (usedInRun && !activeRoles.includes(role)) {
-        activeRoles.push(role);
-      }
-    }
-
-    const runDurSec = Math.max(1, (run.duration_ms ?? 10000) / 1000);
-
-    return activeRoles.slice(0, PAVILION_MONOLITH_SLOTS.length).map((role, idx) => {
-      const bs = bsMap[role]!;
-      const meta = roleMetaMap.get(role);
-      const assign = (run.assignments ?? []).find((a) => a.role === role);
-      const slot = PAVILION_MONOLITH_SLOTS[idx]!;
+      const assign = (run?.assignments ?? []).find((a) => a.role === role);
       const isReviewer =
         role.startsWith('reviewer_') ||
         role === 'o2c_reviewer' ||
         role === 'final_reviewer' ||
         role === 'confirmation_bot';
-      const botFindings = (run.findings ?? []).filter((f) => f.worker_role === role);
-      const botReviews = (run.reviews ?? []).filter((r) => r.reviewer_role === role);
+      const botFindings = (run?.findings ?? []).filter((f) => f.worker_role === role);
+      const botReviews = (run?.reviews ?? []).filter((r) => r.reviewer_role === role);
+
+      const totalTokens = bs?.tokens?.totalTokens ?? 0;
+      const active = Boolean(
+        run &&
+          (totalTokens > 0 ||
+            (bs && bs.status !== 'idle') ||
+            jobRoles.has(role) ||
+            botFindings.length > 0 ||
+            botReviews.length > 0),
+      );
 
       const hasFraud = botFindings.some((f) => f.finding_type === 'fraud_or_misstatement' && confirmedIds.has(f.id));
       const hasConfirmed =
@@ -388,36 +442,118 @@ export const WarRoomV2: React.FC<WarRoomV2Props> = ({
               ? 'Merge · Dedupe'
               : 'Gemini · Determ.';
 
-      const totalTokens = bs.tokens?.totalTokens ?? 0;
+      const priorityOrder =
+        role === 'team_leader'
+          ? 0
+          : role === 'confirmation_bot'
+            ? 1
+            : role === 'coordinator'
+              ? 2
+              : role === 'final_reviewer'
+                ? 3
+                : hasFraud
+                  ? 4
+                  : active
+                    ? 10 + idx
+                    : 100 + idx;
 
       return {
+        priorityOrder,
         role,
         callsign: getCallsignForRole(role, idx),
-        name: meta?.displayName ?? role.replace(/_/g, ' '),
-        shortRole: meta?.layer?.replace('layer_', 'L').replace(/_/g, ' ') ?? 'Bot',
-        layer: meta?.layer ?? 'worker',
-        status: bs.status ?? 'idle',
-        activity: bs.currentTask || (bs.status === 'done' ? 'Verified & logged' : 'Standing by'),
-        tokensIn: bs.tokens?.inputTokens ?? 0,
-        tokensOut: bs.tokens?.outputTokens ?? 0,
+        name: reg.displayName,
+        shortRole: reg.layer.replace('layer_', 'L').replace(/_/g, ' '),
+        layer: reg.layer,
+        active,
+        status: active ? bs?.status ?? 'done' : 'idle',
+        activity: active
+          ? bs?.currentTask || (bs?.status === 'done' ? 'Verified & logged' : 'Active in run')
+          : 'Idle — not invoked for cycles in this engagement',
+        tokensIn: bs?.tokens?.inputTokens ?? 0,
+        tokensOut: bs?.tokens?.outputTokens ?? 0,
         totalTokens,
-        tokensPerSec: Math.round(totalTokens / runDurSec),
-        costEur: bs.tokens?.estimatedCostEur ?? 0,
-        model: assign?.model ?? meta?.model ?? run.options?.modelOverride ?? 'gemini-3.5-flash-lite',
-        instructionVersion: assign?.instructionVersion ?? run.instruction_set_version ?? 'v1.0',
+        tokensPerSec: active ? Math.round(totalTokens / runDurSec) : 0,
+        costEur: bs?.tokens?.estimatedCostEur ?? 0,
+        model: assign?.model ?? reg.model ?? run?.options?.modelOverride ?? 'gemini-3.5-flash-lite',
+        instructionVersion: assign?.instructionVersion ?? run?.instruction_set_version ?? 'v1.0',
         tools,
         findingsCount: isReviewer ? botReviews.length : botFindings.length,
         hasFraud,
         hasConfirmed,
         hasRejected,
         isReviewer,
+      };
+    });
+
+    rawNodes.sort((a, b) => a.priorityOrder - b.priorityOrder);
+
+    return rawNodes.map((n, i) => {
+      const slot = PAVILION_49_SLOTS[i]!;
+      return {
+        ...n,
+        tier: slot.tier,
         xPct: slot.x,
         yPct: slot.y,
       };
     });
-  }, [run, roleMetaMap]);
+  }, [run, registryList]);
 
-  const idleHiddenCount = Math.max(0, totalRegistryBots - activeBots.length);
+  const activeCount = useMemo(() => monolithBots.filter((b) => b.active).length, [monolithBots]);
+  const idleCount = monolithBots.length - activeCount;
+
+  // Compute exact 3D homography transforms for the 3 screen polygons
+  const homography = useMemo(() => {
+    const { w, h } = stageSize;
+    const toPx = (p: readonly [number, number]): readonly [number, number] => [
+      (p[0] / 100) * w,
+      (p[1] / 100) * h,
+    ];
+    const MENU_W = 210;
+    const MENU_H = 310;
+    const CTR_W = 540;
+    const CTR_H = 250;
+    const RGT_W = 360;
+    const RGT_H = 285;
+
+    return {
+      menu: {
+        w: MENU_W,
+        h: MENU_H,
+        transform: computeHomographyMatrix3d(
+          MENU_W,
+          MENU_H,
+          toPx(SCREEN_POLYGONS.menu.tl),
+          toPx(SCREEN_POLYGONS.menu.tr),
+          toPx(SCREEN_POLYGONS.menu.br),
+          toPx(SCREEN_POLYGONS.menu.bl),
+        ),
+      },
+      centre: {
+        w: CTR_W,
+        h: CTR_H,
+        transform: computeHomographyMatrix3d(
+          CTR_W,
+          CTR_H,
+          toPx(SCREEN_POLYGONS.centre.tl),
+          toPx(SCREEN_POLYGONS.centre.tr),
+          toPx(SCREEN_POLYGONS.centre.br),
+          toPx(SCREEN_POLYGONS.centre.bl),
+        ),
+      },
+      right: {
+        w: RGT_W,
+        h: RGT_H,
+        transform: computeHomographyMatrix3d(
+          RGT_W,
+          RGT_H,
+          toPx(SCREEN_POLYGONS.right.tl),
+          toPx(SCREEN_POLYGONS.right.tr),
+          toPx(SCREEN_POLYGONS.right.br),
+          toPx(SCREEN_POLYGONS.right.bl),
+        ),
+      },
+    };
+  }, [stageSize]);
 
   // Derived canonical verdict, exposure, sign-off, and findings (100% single source of truth)
   const confirmedFindings: Finding[] = useMemo(() => {
@@ -439,7 +575,7 @@ export const WarRoomV2: React.FC<WarRoomV2Props> = ({
 
   const fsErrorsCount = confirmedFindings.filter((f) => f.finding_type === 'fs_error').length;
   const verdict = run?.control_assessment?.overall_verdict ?? (run ? run.status.toUpperCase() : 'NO RUN');
-  const hasFraudVerdict = verdict === 'TRUE_FRAUD' || fraudRating === 'HIGH_CONFIRMED';
+  const hasFraudVerdict = verdict === 'TRUE_FRAUD' || fraudRating === 'HIGH_CONFIRMED_EXPOSURE';
   const isLiveRunning =
     run?.status === 'running' || run?.status === 'awaiting_human_escalation' || run?.status === 'paused';
   const totalPairs = run?.jobs?.length ?? 0;
@@ -451,6 +587,11 @@ export const WarRoomV2: React.FC<WarRoomV2Props> = ({
     return [...(run.messages ?? [])].slice(-6).reverse();
   }, [run]);
 
+  const currentWorkingBot = useMemo(
+    () => monolithBots.find((b) => b.status === 'working') ?? monolithBots.find((b) => b.active) ?? null,
+    [monolithBots],
+  );
+
   const selectedBotEvidence = useMemo(() => {
     if (!run || !selectedBot) return { findings: [] as Finding[], reviews: [] as any[] };
     const findings = (run.findings ?? []).filter((f) => f.worker_role === selectedBot.role);
@@ -459,730 +600,842 @@ export const WarRoomV2: React.FC<WarRoomV2Props> = ({
   }, [run, selectedBot]);
 
   const screenGlass = highContrast
-    ? 'bg-[#030816]/94 border-amber-400/65'
-    : 'bg-[#040a1a]/74 border-amber-400/35 backdrop-blur-md';
+    ? 'bg-[#030816]/95 border-amber-400/70'
+    : 'bg-[#040a1a]/76 border-amber-400/35 backdrop-blur-sm';
+
+  const polyPoints = (p: {
+    tl: readonly [number, number];
+    bl: readonly [number, number];
+    br: readonly [number, number];
+    tr: readonly [number, number];
+  }) => `${p.tl[0]},${p.tl[1]} ${p.bl[0]},${p.bl[1]} ${p.br[0]},${p.br[1]} ${p.tr[0]},${p.tr[1]}`;
 
   return (
     <div className="relative w-full bg-[#020612] overflow-x-hidden select-none">
+      {/* Synchronized slow soft noticeable pulse keyframes (4.8s unified cycle; respects reduced motion) */}
+      <style>{`
+        @keyframes wr2SyncPulse {
+          0%, 100% { opacity: 0.34; filter: drop-shadow(0 0 6px rgba(245, 197, 66, 0.35)); }
+          50% { opacity: 0.92; filter: drop-shadow(0 0 18px rgba(245, 197, 66, 0.85)); }
+        }
+        @keyframes wr2SyncFraudPulse {
+          0%, 100% { opacity: 0.38; filter: drop-shadow(0 0 8px rgba(251, 113, 133, 0.4)); }
+          50% { opacity: 0.95; filter: drop-shadow(0 0 22px rgba(251, 113, 133, 0.9)); }
+        }
+        .wr2-sync-beam {
+          animation: wr2SyncPulse 4.8s ease-in-out infinite;
+        }
+        .wr2-sync-logo {
+          animation: ${hasFraudVerdict ? 'wr2SyncFraudPulse' : 'wr2SyncPulse'} 4.8s ease-in-out infinite;
+        }
+        @media (prefers-reduced-motion: reduce) {
+          .wr2-sync-beam, .wr2-sync-logo { animation: none !important; opacity: 0.72 !important; }
+        }
+      `}</style>
+
       {/* =====================================================================
-          DESKTOP 16:9 PAVILION STAGE (fits 1438x789 cleanly with ZERO overlap)
+          DESKTOP EXACT 16:9 ASPECT-LOCKED PAVILION STAGE
+          No stretch, no zoom distortion — exact 16:9 box inside 1438x789 viewport!
          ===================================================================== */}
-      <div className="hidden md:block relative w-full h-[calc(100vh-142px)] min-h-[560px] max-h-[1080px] mx-auto overflow-hidden">
-        {/* CLEAN PLATE IMAGE (/warroom-v2.webp — warroom (1).webp) */}
-        <img
-          src="/warroom-v2.webp"
-          alt="Forse War Room v2 Pavilion Clean Plate"
-          className={`absolute inset-0 w-full h-full object-cover object-center transition-opacity duration-300 ${
-            highContrast ? 'opacity-50 brightness-75' : 'opacity-96'
-          }`}
-          draggable={false}
-        />
+      <div className="hidden md:flex flex-col items-center justify-between w-full h-[calc(100vh-142px)] min-h-[540px] bg-[#020612] overflow-hidden">
+        {/* Aspect-locked 16:9 stage wrapper */}
+        <div className="relative flex-1 w-full flex items-center justify-center overflow-hidden min-h-0">
+          <div
+            ref={stageRef}
+            data-testid="warroom-v2-stage"
+            className="relative aspect-[16/9] max-w-full max-h-full h-full overflow-hidden"
+          >
+            {/* CLEAN BACKDROP IMAGE (warroombackdrop.webp — table logo removed, zero stretch/zoom!) */}
+            <img
+              src="/warroombackdrop.webp"
+              alt="Forse War Room v2 Pavilion Backdrop"
+              className={`absolute inset-0 w-full h-full object-fill transition-opacity duration-300 ${
+                highContrast ? 'opacity-50 brightness-75' : 'opacity-98'
+              }`}
+              draggable={false}
+            />
 
-        {/* SUBTLE VIGNETTE */}
-        <div className="absolute inset-0 bg-gradient-to-b from-[#020612]/45 via-transparent to-[#020612]/75 pointer-events-none" />
+            {/* ===============================================================
+                LAYER 10: CONTINUOUS PAVILION BEAMS (STRIPS, NOT DOTS!) +
+                SCREEN SURROUND BEAMS + TABLE COMMUNICATION PULSES (BEHIND LABELS)
+               =============================================================== */}
+            <svg
+              viewBox="0 0 100 100"
+              preserveAspectRatio="none"
+              className="absolute inset-0 w-full h-full pointer-events-none z-10"
+              aria-hidden="true"
+            >
+              <defs>
+                <filter id="wr2BeamGlow" x="-25%" y="-25%" width="150%" height="150%">
+                  <feGaussianBlur stdDeviation="0.45" result="blur" />
+                  <feMerge>
+                    <feMergeNode in="blur" />
+                    <feMergeNode in="SourceGraphic" />
+                  </feMerge>
+                </filter>
+              </defs>
 
-        {/* ===================================================================
-            LAYER 10: TABLE COMMUNICATION PULSES (BEHIND LABELS!) +
-            RUNTIME LOGO PULSE ON TABLE SHIELD + STAIR LIGHTS PULSE
-           =================================================================== */}
-        <svg
-          viewBox="0 0 100 100"
-          preserveAspectRatio="none"
-          className="absolute inset-0 w-full h-full pointer-events-none z-10"
-          aria-hidden="true"
-        >
-          <defs>
-            <filter id="wr2SoftGlow" x="-30%" y="-30%" width="160%" height="160%">
-              <feGaussianBlur stdDeviation="0.45" result="blur" />
-              <feMerge>
-                <feMergeNode in="blur" />
-                <feMergeNode in="SourceGraphic" />
-              </feMerge>
-            </filter>
-          </defs>
+              {/* CONTINUOUS PAVILION LEVEL BEAMS (3 continuous curved strips — NOT dots!) */}
+              <g
+                data-testid="warroom-v2-pavilion-beams"
+                className={pulsesEnabled ? 'wr2-sync-beam' : ''}
+              >
+                {/* Level 1 inner amphitheatre ring */}
+                <path
+                  d="M 14.5 64.5 Q 19 88.5 50 93.8 Q 81 88.5 85.5 64.5"
+                  fill="none"
+                  stroke="#f5c542"
+                  strokeWidth="0.34"
+                  strokeLinecap="round"
+                  filter="url(#wr2BeamGlow)"
+                />
+                {/* Level 2 middle amphitheatre ring */}
+                <path
+                  d="M 9.8 68.0 Q 15 94.0 50 97.4 Q 85 94.0 90.2 68.0"
+                  fill="none"
+                  stroke="#fbbf24"
+                  strokeWidth="0.28"
+                  strokeLinecap="round"
+                  filter="url(#wr2BeamGlow)"
+                />
+                {/* Level 3 table base surround continuous strip */}
+                <path
+                  d="M 29.5 79.0 Q 33 93.0 50 93.2 Q 67 93.0 70.5 79.0"
+                  fill="none"
+                  stroke={hasFraudVerdict ? '#fb7185' : '#f5c542'}
+                  strokeWidth="0.36"
+                  strokeLinecap="round"
+                  filter="url(#wr2BeamGlow)"
+                />
+              </g>
 
-          {/* TABLE COMMUNICATION LINES ONLY (arcing strictly between monoliths & table emblem at 50,74) */}
-          {pulsesEnabled &&
-            activeBots.map((bot, idx) => {
-              const stroke = bot.hasFraud
-                ? '#fb7185'
-                : bot.hasRejected
-                  ? '#f97316'
-                  : bot.hasConfirmed
-                    ? '#34d399'
-                    : bot.status === 'working'
-                      ? '#f5c542'
-                      : '#38bdf8';
-              const cx = 50;
-              const cy = 74;
-              const mx = (bot.xPct + cx) / 2;
-              const my = Math.min(bot.yPct, cy) + 5;
-              const d = `M ${bot.xPct} ${bot.yPct + 1.5} Q ${mx} ${my} ${cx} ${cy}`;
-              return (
-                <g key={bot.role}>
-                  <path
-                    d={d}
-                    fill="none"
-                    stroke={stroke}
-                    strokeWidth={bot.hasFraud || bot.status === 'working' ? 0.28 : 0.14}
-                    strokeOpacity={bot.hasFraud || bot.status === 'working' ? 0.72 : 0.32}
-                    strokeDasharray={bot.status === 'working' ? '1.1 0.8' : '0.7 1.1'}
-                    filter="url(#wr2SoftGlow)"
-                  />
-                  {(isLiveRunning || bot.hasFraud || idx < 6) && (
-                    <circle r={bot.hasFraud ? 0.52 : 0.34} fill={stroke} filter="url(#wr2SoftGlow)">
-                      <animateMotion
-                        dur={`${2.0 + (idx % 5) * 0.45}s`}
-                        repeatCount="indefinite"
-                        path={d}
-                      />
-                    </circle>
+              {/* SCREEN SURROUND CONTINUOUS BEAMS (exact polygon perimeters, synchronized slow glow) */}
+              <g
+                data-testid="warroom-v2-screen-beams"
+                className={pulsesEnabled ? 'wr2-sync-beam' : ''}
+              >
+                <polygon
+                  points={polyPoints(SCREEN_POLYGONS.menu)}
+                  fill="none"
+                  stroke="#f5c542"
+                  strokeWidth="0.26"
+                  filter="url(#wr2BeamGlow)"
+                />
+                <polygon
+                  points={polyPoints(SCREEN_POLYGONS.centre)}
+                  fill="none"
+                  stroke="#38bdf8"
+                  strokeWidth="0.26"
+                  filter="url(#wr2BeamGlow)"
+                />
+                <polygon
+                  points={polyPoints(SCREEN_POLYGONS.right)}
+                  fill="none"
+                  stroke={hasFraudVerdict ? '#fb7185' : '#f5c542'}
+                  strokeWidth="0.28"
+                  filter="url(#wr2BeamGlow)"
+                />
+              </g>
+
+              {/* TABLE COMMUNICATION ONLY (arcing strictly behind monolith labels into centre logo 50,75) */}
+              {pulsesEnabled &&
+                monolithBots
+                  .filter((b) => b.active)
+                  .map((bot, idx) => {
+                    const stroke = bot.hasFraud
+                      ? '#fb7185'
+                      : bot.hasRejected
+                        ? '#f97316'
+                        : bot.hasConfirmed
+                          ? '#34d399'
+                          : bot.status === 'working'
+                            ? '#f5c542'
+                            : '#38bdf8';
+                    const cx = 50;
+                    const cy = 75;
+                    const mx = (bot.xPct + cx) / 2;
+                    const my = Math.max(bot.yPct + 4, 65);
+                    const d = `M ${bot.xPct} ${Math.max(bot.yPct + 2, 62)} Q ${mx} ${my} ${cx} ${cy}`;
+                    return (
+                      <g key={bot.role}>
+                        <path
+                          d={d}
+                          fill="none"
+                          stroke={stroke}
+                          strokeWidth={bot.hasFraud || bot.status === 'working' ? 0.28 : 0.14}
+                          strokeOpacity={bot.hasFraud || bot.status === 'working' ? 0.72 : 0.34}
+                          strokeDasharray={bot.status === 'working' ? '1.1 0.7' : '0.8 1.1'}
+                          filter="url(#wr2BeamGlow)"
+                        />
+                        {(isLiveRunning || bot.hasFraud || idx < 8) && (
+                          <circle r={bot.hasFraud ? 0.48 : 0.3} fill={stroke} filter="url(#wr2BeamGlow)">
+                            <animateMotion
+                              dur={`${2.2 + (idx % 5) * 0.45}s`}
+                              repeatCount="indefinite"
+                              path={d}
+                            />
+                          </circle>
+                        )}
+                      </g>
+                    );
+                  })}
+            </svg>
+
+            {/* ===============================================================
+                RUNTIME TRANSPARENT LOGO PULSE AT CENTRE OF OVAL TABLE (z-10)
+                Uses /forse-logo-transparent.png with perspective table angle &
+                synchronized slow soft noticeable pulse!
+               =============================================================== */}
+            <div
+              data-testid="warroom-v2-logo-pulse"
+              className={`absolute left-[50%] top-[74.5%] w-[19%] pointer-events-none z-10 flex items-center justify-center ${
+                pulsesEnabled ? 'wr2-sync-logo' : 'opacity-75'
+              }`}
+              style={{
+                transform: 'translate(-50%, -50%) perspective(680px) rotateX(56deg) rotateZ(-4deg)',
+              }}
+            >
+              <div className="relative w-full aspect-square flex items-center justify-center">
+                <div
+                  className={`absolute inset-2 rounded-full border-2 ${
+                    hasFraudVerdict
+                      ? 'border-rose-400/75 shadow-[0_0_28px_rgba(251,113,133,0.65)]'
+                      : 'border-amber-300/75 shadow-[0_0_28px_rgba(245,197,66,0.6)]'
+                  }`}
+                />
+                <img
+                  src="/forse-logo-transparent.png"
+                  alt="Forse Runtime Table Logo"
+                  className="w-[78%] h-[78%] object-contain mix-blend-screen brightness-110"
+                  draggable={false}
+                />
+              </div>
+            </div>
+
+            {/* ===============================================================
+                SCREEN 1: LEFT MENU — EXACT HOMOGRAPHY POLYGON
+                (6.23,6.48)(9.34,46.82)(20.02,42.86)(17.79,5.69)
+                Session items ONLY (Engagements in bottom bar; Classic removed)
+               =============================================================== */}
+            <nav
+              aria-label="War Room v2 Session Menu"
+              data-testid="warroom-v2-left-menu"
+              style={{
+                position: 'absolute',
+                left: 0,
+                top: 0,
+                width: `${homography.menu.w}px`,
+                height: `${homography.menu.h}px`,
+                transformOrigin: '0 0',
+                transform: homography.menu.transform,
+              }}
+              className={`z-20 rounded-lg border p-2 flex flex-col justify-between gap-1.5 overflow-hidden ${screenGlass}`}
+            >
+              {(
+                [
+                  {
+                    id: 'warroom_v2',
+                    label: 'War Room',
+                    sub: isLiveRunning ? '● LIVE RUN' : `v${run?.project_version ?? 1} active`,
+                    icon: <ShieldCheck className="w-3.5 h-3.5 text-amber-300" />,
+                    active: true,
+                  },
+                  {
+                    id: 'fs_fraud',
+                    label: 'FS & Fraud',
+                    sub: `${fsErrorsCount} FS · ${fraudRatingShort}`,
+                    icon: <ShieldAlert className="w-3.5 h-3.5 text-rose-300" />,
+                    active: false,
+                  },
+                  {
+                    id: 'evidence',
+                    label: 'Evidence',
+                    sub: `${run?.engagement?.documents?.length ?? 0} source docs`,
+                    icon: <FileText className="w-3.5 h-3.5 text-emerald-300" />,
+                    active: false,
+                  },
+                  {
+                    id: 'diagrams',
+                    label: 'Diagrams',
+                    sub: `${run?.diagrams?.length ?? 0} flow views`,
+                    icon: <GitMerge className="w-3.5 h-3.5 text-cyan-300" />,
+                    active: false,
+                  },
+                  {
+                    id: 'report_signoff',
+                    label: 'Report & Sign-off',
+                    sub: signOffGate.isSigned ? 'Signed' : `${signOffGate.totalPending} pending`,
+                    icon: <ClipboardCheck className="w-3.5 h-3.5 text-amber-300" />,
+                    active: false,
+                  },
+                  {
+                    id: 'decisions',
+                    label: 'Decisions',
+                    sub: `${signOffGate.totalPending} gate items`,
+                    icon: <Scale className="w-3.5 h-3.5 text-violet-300" />,
+                    active: false,
+                  },
+                ] as const
+              ).map((item) => (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => onNavigateTab(item.id)}
+                  className={`flex-1 w-full rounded-md border px-2 py-1 text-left flex items-center gap-2 transition hover:border-amber-300 focus:outline-none focus:ring-1 focus:ring-amber-300 ${
+                    item.active
+                      ? 'bg-amber-400/20 border-amber-300/80'
+                      : 'bg-slate-950/65 border-slate-800/80'
+                  }`}
+                >
+                  <span className="shrink-0">{item.icon}</span>
+                  <span className="min-w-0 leading-tight">
+                    <span className="block text-[11px] font-extrabold text-amber-100 truncate">
+                      {item.label}
+                    </span>
+                    <span className="block font-mono text-[8.5px] text-slate-300 truncate">
+                      {item.sub}
+                    </span>
+                  </span>
+                </button>
+              ))}
+            </nav>
+
+            {/* ===============================================================
+                SCREEN 2: CENTRE BIG SCREEN — EXACT HOMOGRAPHY + CYLINDRICAL CURVE
+                (23.13,8.07)(24.47,39.70)(60.94,38.91)(62.28,7.28)
+               =============================================================== */}
+            <section
+              aria-label="Live Task and Decision Stream"
+              data-testid="warroom-v2-centre-screen"
+              style={{
+                position: 'absolute',
+                left: 0,
+                top: 0,
+                width: `${homography.centre.w}px`,
+                height: `${homography.centre.h}px`,
+                transformOrigin: '0 0',
+                transform: homography.centre.transform,
+                boxShadow: 'inset 0 12px 24px rgba(0,0,0,0.45), inset 0 -12px 24px rgba(0,0,0,0.45)',
+              }}
+              className={`z-20 rounded-lg border p-3 flex flex-col justify-between overflow-hidden ${screenGlass}`}
+            >
+              <div className="flex items-center justify-between gap-2 border-b border-amber-400/25 pb-1.5">
+                <div className="flex items-center gap-1.5 min-w-0">
+                  <Activity className="w-3.5 h-3.5 text-amber-300 shrink-0" />
+                  <span className="font-mono text-[10.5px] font-extrabold uppercase tracking-wider text-amber-200 truncate">
+                    {run?.engagement?.name || 'War Room v2'} · v{run?.project_version ?? 1}
+                  </span>
+                  <span
+                    className={`rounded-full px-1.5 py-0.5 font-mono text-[8.5px] font-bold border shrink-0 ${
+                      isLiveRunning
+                        ? 'border-emerald-400/60 bg-emerald-500/20 text-emerald-200 animate-pulse'
+                        : 'border-amber-400/50 bg-amber-500/15 text-amber-200'
+                    }`}
+                  >
+                    {isLiveRunning ? '● LIVE' : '■ RECORDED'}
+                  </span>
+                </div>
+
+                <div className="flex items-center gap-1.5 shrink-0 font-mono text-[9.5px]">
+                  <span
+                    className="text-slate-200"
+                    title={formatCostTooltip(run?.options?.modelOverride)}
+                  >
+                    {(run?.totals?.totalTokens ?? 0).toLocaleString('en-US')}t · €
+                    {(run?.totals?.estimatedCostEur ?? 0).toFixed(4)}
+                  </span>
+                  {isLiveRunning ? (
+                    <>
+                      {run?.status === 'paused' ? (
+                        <button
+                          type="button"
+                          onClick={onResumeRun}
+                          className="rounded border border-emerald-400/60 bg-emerald-500/20 p-1 text-emerald-200"
+                          aria-label="Resume run"
+                        >
+                          <Play className="w-3 h-3" />
+                        </button>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={onPauseRun}
+                          className="rounded border border-amber-400/60 bg-amber-500/20 p-1 text-amber-200"
+                          aria-label="Pause run"
+                        >
+                          <Pause className="w-3 h-3" />
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        onClick={onStopRun}
+                        className="rounded border border-rose-400/60 bg-rose-500/20 p-1 text-rose-200"
+                        aria-label="Stop run"
+                      >
+                        <Square className="w-3 h-3" />
+                      </button>
+                    </>
+                  ) : (
+                    onOpenRerunConfirm && (
+                      <button
+                        type="button"
+                        onClick={onOpenRerunConfirm}
+                        className="rounded bg-amber-400 hover:bg-amber-300 px-2 py-0.5 text-[9px] font-extrabold text-slate-950"
+                      >
+                        Re-run
+                      </button>
+                    )
                   )}
-                </g>
+                </div>
+              </div>
+
+              {/* Progress, Pairs & Current Bot */}
+              <div className="my-1.5 space-y-1">
+                <div className="flex items-center justify-between font-mono text-[9px] text-slate-300 gap-2">
+                  <span className="truncate">
+                    Current:{' '}
+                    <strong className="text-cyan-300">
+                      {currentWorkingBot ? `${currentWorkingBot.callsign} ${currentWorkingBot.name}` : 'Standby'}
+                    </strong>
+                    {run?.typology_assessment?.typology_label ? ` · ${run.typology_assessment.typology_label}` : ''}
+                  </span>
+                  <span className="shrink-0 text-amber-200 font-bold">
+                    Pairs {verifiedPairs}/{totalPairs} ({progressPct}%)
+                  </span>
+                </div>
+                <div className="w-full h-1.5 rounded-full bg-slate-800/90 overflow-hidden">
+                  <div
+                    className="h-full bg-gradient-to-r from-amber-400 via-cyan-400 to-emerald-400 transition-all duration-300"
+                    style={{ width: `${progressPct}%` }}
+                  />
+                </div>
+              </div>
+
+              {/* Live Decision & Telemetry Stream */}
+              <div className="flex-1 overflow-y-auto space-y-1 pr-1 text-[10px]">
+                {liveEvent && (
+                  <div className="rounded bg-amber-400/15 border border-amber-400/40 px-2 py-0.5 text-amber-100 font-mono truncate">
+                    <Sparkles className="w-2.5 h-2.5 inline mr-1 text-amber-300" />
+                    LIVE #{liveEvent.seq}: {liveEvent.type}
+                  </div>
+                )}
+                {recentMessages.length > 0 ? (
+                  recentMessages.map((m) => (
+                    <div
+                      key={m.id}
+                      className="flex items-start justify-between gap-2 rounded bg-slate-950/70 px-2 py-0.5 border border-slate-800/75"
+                    >
+                      <span className="font-mono text-[9px] text-cyan-300 shrink-0 font-bold">
+                        {m.from_bot}
+                      </span>
+                      <span className="text-slate-200 truncate flex-1">{m.headline}</span>
+                    </div>
+                  ))
+                ) : (
+                  <div className="text-slate-400 font-mono text-[10px] py-3 text-center">
+                    Open an engagement to stream live Team Leader, Confirmation &amp; Specialist Worker telemetry.
+                  </div>
+                )}
+              </div>
+            </section>
+
+            {/* ===============================================================
+                SCREEN 3: RIGHT VERDICT SPOTLIGHT — EXACT HOMOGRAPHY POLYGON
+                (66.73,9.65)(67.62,37.33)(90.75,45.24)(94.31,6.48)
+               =============================================================== */}
+            <section
+              aria-label="Verdict Exposure and Single Human Gate Spotlight"
+              data-testid="warroom-v2-right-screen"
+              style={{
+                position: 'absolute',
+                left: 0,
+                top: 0,
+                width: `${homography.right.w}px`,
+                height: `${homography.right.h}px`,
+                transformOrigin: '0 0',
+                transform: homography.right.transform,
+              }}
+              className={`z-20 rounded-lg border p-2.5 flex flex-col justify-between overflow-hidden ${screenGlass}`}
+            >
+              <div className="flex items-center justify-between gap-2 border-b border-amber-400/25 pb-1">
+                <span className="font-mono text-[10px] font-extrabold uppercase tracking-wider text-amber-300">
+                  Verdict Spotlight
+                </span>
+                <span
+                  className={`rounded px-2 py-0.5 font-mono text-[9.5px] font-black border ${
+                    verdict === 'TRUE_FRAUD'
+                      ? 'border-rose-400 bg-rose-500/25 text-rose-200'
+                      : verdict === 'CLEAN'
+                        ? 'border-emerald-400 bg-emerald-500/25 text-emerald-200'
+                        : 'border-amber-400 bg-amber-500/25 text-amber-200'
+                  }`}
+                >
+                  {verdict}
+                </span>
+              </div>
+
+              <div className="grid grid-cols-2 gap-1.5 my-1 text-[10px]">
+                <div className="rounded bg-slate-950/75 border border-slate-800 p-1.5" title={fraudRating}>
+                  <div className="font-mono text-[8px] text-slate-400">FRAUD RATING</div>
+                  <div className="font-extrabold text-rose-300">{fraudRatingShort}</div>
+                </div>
+                <div className="rounded bg-slate-950/75 border border-slate-800 p-1.5">
+                  <div className="font-mono text-[8px] text-slate-400">EXPOSURE (DEDUP)</div>
+                  <div className="font-extrabold text-amber-200">
+                    €{Math.round(exposure.headline_eur).toLocaleString('en-US')}
+                  </div>
+                </div>
+                <div className="rounded bg-slate-950/75 border border-slate-800 p-1.5">
+                  <div className="font-mono text-[8px] text-slate-400">CONFIRMED / BLOCKED</div>
+                  <div className="font-extrabold text-white">
+                    <span className="text-emerald-300">{confirmedFindings.length}</span> /{' '}
+                    <span className="text-orange-300">{blockedCount}</span>
+                  </div>
+                </div>
+                <div className="rounded bg-slate-950/75 border border-slate-800 p-1.5">
+                  <div className="font-mono text-[8px] text-slate-400">FS ERR / HALLUC.</div>
+                  <div className="font-extrabold text-white">
+                    <span className="text-cyan-300">{fsErrorsCount}</span> /{' '}
+                    <span className="text-emerald-300">0</span>
+                  </div>
+                </div>
+              </div>
+
+              {/* Top Confirmed Findings (2 clean rows, zero clipping) */}
+              <div className="flex-1 overflow-y-auto space-y-1 text-[9.5px]">
+                {confirmedFindings.length > 0 ? (
+                  confirmedFindings.slice(0, 2).map((f) => (
+                    <button
+                      key={f.id}
+                      type="button"
+                      onClick={() => f.evidence_refs?.[0] && onOpenEvidence(f.evidence_refs[0])}
+                      className="w-full text-left rounded bg-slate-950/80 hover:bg-slate-900 border border-slate-800 hover:border-amber-400/50 px-2 py-1 transition"
+                    >
+                      <div className="flex items-center justify-between gap-1">
+                        <span className="font-bold text-white truncate">{f.title}</span>
+                        {f.amount > 0 && (
+                          <span className="font-mono text-[9px] text-amber-300 shrink-0">
+                            €{f.amount.toLocaleString('en-US')}
+                          </span>
+                        )}
+                      </div>
+                      <div className="font-mono text-[8.5px] text-cyan-300 truncate">
+                        Refs: {(f.evidence_refs ?? []).slice(0, 2).join(', ') || 'Cited'}
+                      </div>
+                    </button>
+                  ))
+                ) : (
+                  <div className="rounded bg-emerald-950/30 border border-emerald-500/35 p-2 text-emerald-200 font-mono text-[9.5px]">
+                    Zero exceptions confirmed — clean control baseline verified.
+                  </div>
+                )}
+              </div>
+
+              <button
+                type="button"
+                onClick={() => onNavigateTab('decisions')}
+                className="mt-1 w-full rounded-md bg-amber-400/20 hover:bg-amber-400/30 border border-amber-400/55 py-1 font-mono text-[9.5px] font-extrabold text-amber-200 transition"
+              >
+                Human Gate · {signOffGate.badgeLabel} →
+              </button>
+            </section>
+
+            {/* ===============================================================
+                LAYER 20: EXACT 49 REGISTRY MONOLITHS (TIERS 17 / 16 / 16)
+                Frames OFF! Active = animated original ECG; Idle = dim flatline
+               =============================================================== */}
+            {monolithBots.map((bot) => {
+              const ecgMode = !bot.active
+                ? 'idle'
+                : bot.hasFraud
+                  ? 'fraud'
+                  : bot.status === 'working'
+                    ? 'working'
+                    : bot.hasRejected
+                      ? 'rejected'
+                      : bot.hasConfirmed || bot.status === 'done'
+                        ? 'confirm'
+                        : 'idle';
+
+              return (
+                <button
+                  key={bot.role}
+                  type="button"
+                  data-testid={`monolith-${bot.callsign}`}
+                  data-bot-state={bot.active ? 'active' : 'idle'}
+                  data-bot-tier={bot.tier}
+                  aria-label={`${bot.callsign} ${bot.name} — ${bot.active ? bot.status : 'idle'}, ${bot.totalTokens} tokens, ${bot.findingsCount} items`}
+                  onMouseEnter={() => setHoveredBot(bot)}
+                  onMouseLeave={() => setHoveredBot((cur) => (cur?.role === bot.role ? null : cur))}
+                  onFocus={() => setHoveredBot(bot)}
+                  onBlur={() => setHoveredBot((cur) => (cur?.role === bot.role ? null : cur))}
+                  onClick={() => setSelectedBot(bot)}
+                  style={{
+                    left: `${bot.xPct}%`,
+                    top: `${bot.yPct}%`,
+                    transform: 'translate(-50%, -50%)',
+                  }}
+                  className={`absolute z-20 w-[3.4%] min-w-[38px] px-0.5 py-0.25 text-center transition-transform duration-150 hover:scale-125 hover:z-40 focus:scale-125 focus:z-40 focus:outline-none bg-transparent border-0 ${
+                    bot.active ? 'opacity-100' : 'opacity-42 hover:opacity-90'
+                  }`}
+                >
+                  <div className="inline-flex items-center justify-center gap-0.5 rounded-full bg-[#020612]/80 px-1 py-0.25 shadow-[0_0_6px_rgba(0,0,0,0.95)]">
+                    <span
+                      className={`font-mono text-[8.5px] font-black tracking-tight ${
+                        !bot.active
+                          ? 'text-slate-400'
+                          : bot.hasFraud
+                            ? 'text-rose-300'
+                            : bot.status === 'working'
+                              ? 'text-amber-300'
+                              : 'text-amber-100'
+                      }`}
+                    >
+                      {bot.callsign}
+                    </span>
+                    <span
+                      className={`w-1.5 h-1.5 rounded-full shrink-0 ${
+                        !bot.active
+                          ? 'bg-slate-600'
+                          : bot.hasFraud
+                            ? 'bg-rose-400 animate-ping'
+                            : bot.status === 'working'
+                              ? 'bg-amber-300 animate-pulse'
+                              : bot.status === 'error'
+                                ? 'bg-rose-500'
+                                : 'bg-emerald-400'
+                      }`}
+                    />
+                  </div>
+
+                  <AnimatedEcgTrace mode={ecgMode} tokensPerSec={bot.tokensPerSec} animate={pulsesEnabled} />
+                </button>
               );
             })}
 
-          {/* RUNTIME LOGO PULSE DIRECTLY OVER TABLE SHIELD EMBLEM (x=50, y=73.5) */}
-          <g data-testid="warroom-v2-logo-pulse">
-            <ellipse
-              cx="50"
-              cy="73.5"
-              rx="8.5"
-              ry="4.2"
-              fill="none"
-              stroke={hasFraudVerdict ? '#fb7185' : '#f5c542'}
-              strokeWidth="0.32"
-              strokeOpacity="0.65"
-              filter="url(#wr2SoftGlow)"
-            >
-              {pulsesEnabled && (
-                <>
-                  <animate
-                    attributeName="rx"
-                    values="7.2;10.8;7.2"
-                    dur={isLiveRunning ? '1.6s' : '3.4s'}
-                    repeatCount="indefinite"
-                  />
-                  <animate
-                    attributeName="ry"
-                    values="3.5;5.4;3.5"
-                    dur={isLiveRunning ? '1.6s' : '3.4s'}
-                    repeatCount="indefinite"
-                  />
-                  <animate
-                    attributeName="stroke-opacity"
-                    values="0.85;0.18;0.85"
-                    dur={isLiveRunning ? '1.6s' : '3.4s'}
-                    repeatCount="indefinite"
-                  />
-                </>
-              )}
-            </ellipse>
-            <ellipse
-              cx="50"
-              cy="73.5"
-              rx="4.2"
-              ry="2.0"
-              fill={hasFraudVerdict ? '#fb7185' : '#f5c542'}
-              fillOpacity="0.14"
-              filter="url(#wr2SoftGlow)"
-            >
-              {pulsesEnabled && (
-                <animate
-                  attributeName="fill-opacity"
-                  values="0.08;0.26;0.08"
-                  dur={isLiveRunning ? '1.4s' : '3.0s'}
-                  repeatCount="indefinite"
-                />
-              )}
-            </ellipse>
-          </g>
-
-          {/* STAIR LIGHTS PULSE POINTS (config-driven coordinates along amphitheatre rings) */}
-          <g data-testid="warroom-v2-stair-lights">
-            {STAIR_LIGHT_POINTS.map((pt, i) => (
-              <circle
-                key={`stair-${i}`}
-                cx={pt.x}
-                cy={pt.y}
-                r="0.45"
-                fill="#fbbf24"
-                fillOpacity="0.45"
-                filter="url(#wr2SoftGlow)"
-              >
-                {pulsesEnabled && (
-                  <>
-                    <animate
-                      attributeName="r"
-                      values="0.32;0.78;0.32"
-                      dur={isLiveRunning ? '1.8s' : '3.6s'}
-                      begin={`${pt.delaySec}s`}
-                      repeatCount="indefinite"
-                    />
-                    <animate
-                      attributeName="fill-opacity"
-                      values="0.2;0.9;0.2"
-                      dur={isLiveRunning ? '1.8s' : '3.6s'}
-                      begin={`${pt.delaySec}s`}
-                      repeatCount="indefinite"
-                    />
-                  </>
-                )}
-              </circle>
-            ))}
-          </g>
-        </svg>
-
-        {/* ===================================================================
-            LEFT TILTED SESSION MENU ONLY (aligned inside left gold screen)
-            Session items ONLY: War Room, FS & Fraud, Evidence, Diagrams, Report, Decisions
-            (Engagements is in Bottom Utility Bar; Classic removed to Settings/top bar)
-           =================================================================== */}
-        <nav
-          aria-label="War Room v2 Session Menu"
-          data-testid="warroom-v2-left-menu"
-          className="absolute left-[6.6%] top-[7.8%] w-[13.8%] h-[40.5%] z-20 flex flex-col justify-between gap-1.5"
-          style={{ transform: 'perspective(900px) rotateY(15deg) skewY(-2.4deg)' }}
-        >
-          {(
-            [
-              {
-                id: 'warroom_v2',
-                label: 'War Room v2',
-                sub: isLiveRunning ? '● LIVE RUN' : `v${run?.project_version ?? 1} active`,
-                icon: <ShieldCheck className="w-3.5 h-3.5 text-amber-300" />,
-                active: true,
-              },
-              {
-                id: 'fs_fraud',
-                label: 'FS & Fraud',
-                sub: `${fsErrorsCount} FS · ${fraudRatingShort}`,
-                icon: <ShieldAlert className="w-3.5 h-3.5 text-rose-300" />,
-                active: false,
-              },
-              {
-                id: 'evidence',
-                label: 'Evidence',
-                sub: `${run?.engagement?.documents?.length ?? 0} source docs`,
-                icon: <FileText className="w-3.5 h-3.5 text-emerald-300" />,
-                active: false,
-              },
-              {
-                id: 'diagrams',
-                label: 'Diagrams',
-                sub: `${run?.diagrams?.length ?? 0} flow views`,
-                icon: <GitMerge className="w-3.5 h-3.5 text-cyan-300" />,
-                active: false,
-              },
-              {
-                id: 'report_signoff',
-                label: 'Report & Sign-off',
-                sub: signOffGate.isSigned ? 'Signed' : `${signOffGate.totalPending} pending`,
-                icon: <ClipboardCheck className="w-3.5 h-3.5 text-amber-300" />,
-                active: false,
-              },
-              {
-                id: 'decisions',
-                label: 'Decisions Gate',
-                sub: `${signOffGate.totalPending} gate items`,
-                icon: <Scale className="w-3.5 h-3.5 text-violet-300" />,
-                active: false,
-              },
-            ] as const
-          ).map((item) => (
-            <button
-              key={item.id}
-              type="button"
-              onClick={() => onNavigateTab(item.id)}
-              className={`flex-1 w-full rounded-lg border px-2.5 py-1 text-left flex items-center gap-2 transition hover:scale-[1.02] hover:border-amber-300 focus:outline-none focus:ring-2 focus:ring-amber-300 ${
-                item.active
-                  ? 'bg-amber-400/20 border-amber-300/80 shadow-[0_0_14px_rgba(245,197,66,0.28)]'
-                  : screenGlass
-              }`}
-            >
-              <span className="shrink-0">{item.icon}</span>
-              <span className="min-w-0 leading-tight">
-                <span className="block text-[11px] font-extrabold text-amber-100 truncate">
-                  {item.label}
-                </span>
-                <span className="block font-mono text-[9px] text-slate-300/90 truncate">
-                  {item.sub}
-                </span>
-              </span>
-            </button>
-          ))}
-        </nav>
-
-        {/* ===================================================================
-            CENTRE BIG LIVE TASK SCREEN (x: 23.5–62.5%, y: 8.5–41.5%)
-           =================================================================== */}
-        <section
-          aria-label="Live Task and Decision Stream"
-          className={`absolute left-[23.6%] top-[8.8%] w-[38.6%] h-[32.2%] z-20 rounded-xl border p-3 flex flex-col justify-between overflow-hidden ${screenGlass}`}
-        >
-          <div className="flex items-center justify-between gap-2 border-b border-amber-400/25 pb-1.5">
-            <div className="flex items-center gap-1.5 min-w-0">
-              <Activity className="w-3.5 h-3.5 text-amber-300 shrink-0" />
-              <span className="font-mono text-[10.5px] font-extrabold uppercase tracking-wider text-amber-200 truncate">
-                {run?.engagement?.name || 'War Room v2'} · v{run?.project_version ?? 1}
-              </span>
-              <span
-                className={`rounded-full px-1.5 py-0.5 font-mono text-[9px] font-bold border shrink-0 ${
-                  isLiveRunning
-                    ? 'border-emerald-400/60 bg-emerald-500/20 text-emerald-200 animate-pulse'
-                    : 'border-amber-400/50 bg-amber-500/15 text-amber-200'
-                }`}
-              >
-                {isLiveRunning ? '● LIVE' : '■ RECORDED'}
-              </span>
-            </div>
-
-            <div className="flex items-center gap-1.5 shrink-0 font-mono text-[10px]">
-              <span
-                className="text-slate-200"
-                title={formatCostTooltip(run?.options?.modelOverride)}
-              >
-                {(run?.totals?.totalTokens ?? 0).toLocaleString('en-US')}t · €
-                {(run?.totals?.estimatedCostEur ?? 0).toFixed(4)}
-              </span>
-              {isLiveRunning ? (
-                <>
-                  {run?.status === 'paused' ? (
-                    <button
-                      type="button"
-                      onClick={onResumeRun}
-                      className="rounded border border-emerald-400/60 bg-emerald-500/20 p-1 text-emerald-200"
-                      aria-label="Resume run"
-                    >
-                      <Play className="w-3 h-3" />
-                    </button>
-                  ) : (
-                    <button
-                      type="button"
-                      onClick={onPauseRun}
-                      className="rounded border border-amber-400/60 bg-amber-500/20 p-1 text-amber-200"
-                      aria-label="Pause run"
-                    >
-                      <Pause className="w-3 h-3" />
-                    </button>
-                  )}
-                  <button
-                    type="button"
-                    onClick={onStopRun}
-                    className="rounded border border-rose-400/60 bg-rose-500/20 p-1 text-rose-200"
-                    aria-label="Stop run"
-                  >
-                    <Square className="w-3 h-3" />
-                  </button>
-                </>
-              ) : (
-                onOpenRerunConfirm && (
-                  <button
-                    type="button"
-                    onClick={onOpenRerunConfirm}
-                    className="rounded bg-amber-400 hover:bg-amber-300 px-2 py-0.5 text-[9.5px] font-extrabold text-slate-950"
-                  >
-                    Re-run
-                  </button>
-                )
-              )}
-            </div>
-          </div>
-
-          {/* Progress & Typology Strip */}
-          <div className="my-1.5 space-y-1">
-            <div className="flex items-center justify-between font-mono text-[9.5px] text-slate-300">
-              <span className="truncate">
-                Stage: <strong className="text-cyan-300">{run?.current_layer?.replace(/_/g, ' ') || 'Standby'}</strong>
-                {run?.typology_assessment?.typology_label ? ` · ${run.typology_assessment.typology_label}` : ''}
-              </span>
-              <span className="shrink-0 text-amber-200 font-bold">
-                Pairs {verifiedPairs}/{totalPairs} ({progressPct}%)
-              </span>
-            </div>
-            <div className="w-full h-1.5 rounded-full bg-slate-800/90 overflow-hidden">
+            {/* ===============================================================
+                LAYER 50: HOVER TOOLTIP (FULL LABELS — NAME, ROLE, TOKENS, TOOLS)
+               =============================================================== */}
+            {hoveredBot && (
               <div
-                className="h-full bg-gradient-to-r from-amber-400 via-cyan-400 to-emerald-400 transition-all duration-300"
-                style={{ width: `${progressPct}%` }}
-              />
-            </div>
-          </div>
-
-          {/* Live Decision & Telemetry Stream */}
-          <div className="flex-1 overflow-y-auto space-y-1 pr-1 text-[10.5px]">
-            {liveEvent && (
-              <div className="rounded bg-amber-400/15 border border-amber-400/40 px-2 py-0.5 text-amber-100 font-mono truncate">
-                <Sparkles className="w-2.5 h-2.5 inline mr-1 text-amber-300" />
-                LIVE #{liveEvent.seq}: {liveEvent.type}
-              </div>
-            )}
-            {recentMessages.length > 0 ? (
-              recentMessages.map((m) => (
-                <div
-                  key={m.id}
-                  className="flex items-start justify-between gap-2 rounded bg-slate-950/70 px-2 py-1 border border-slate-800/75"
-                >
-                  <span className="font-mono text-[9.5px] text-cyan-300 shrink-0 font-bold">
-                    {m.from_bot}
-                  </span>
-                  <span className="text-slate-200 truncate flex-1">{m.headline}</span>
-                </div>
-              ))
-            ) : (
-              <div className="text-slate-400 font-mono text-[10px] py-3 text-center">
-                Open an engagement to stream live Team Leader, Confirmation &amp; Specialist Worker telemetry.
-              </div>
-            )}
-          </div>
-        </section>
-
-        {/* ===================================================================
-            RIGHT VERDICT SPOTLIGHT SCREEN (x: 66.8–93.5%, y: 6.2–42.7%)
-           =================================================================== */}
-        <section
-          aria-label="Verdict Exposure and Single Human Gate Spotlight"
-          className={`absolute left-[66.8%] top-[6.2%] w-[26.6%] h-[36.5%] z-20 rounded-xl border p-2.5 flex flex-col justify-between overflow-hidden ${screenGlass}`}
-          style={{ transform: 'perspective(950px) rotateY(-11deg) skewY(1.8deg)' }}
-        >
-          <div className="flex items-center justify-between gap-2 border-b border-amber-400/25 pb-1">
-            <span className="font-mono text-[10px] font-extrabold uppercase tracking-wider text-amber-300">
-              Verdict Spotlight
-            </span>
-            <span
-              className={`rounded px-2 py-0.5 font-mono text-[9.5px] font-black border ${
-                verdict === 'TRUE_FRAUD'
-                  ? 'border-rose-400 bg-rose-500/25 text-rose-200'
-                  : verdict === 'CLEAN'
-                    ? 'border-emerald-400 bg-emerald-500/25 text-emerald-200'
-                    : 'border-amber-400 bg-amber-500/25 text-amber-200'
-              }`}
-            >
-              {verdict}
-            </span>
-          </div>
-
-          <div className="grid grid-cols-2 gap-1.5 my-1 text-[10px]">
-            <div className="rounded-lg bg-slate-950/75 border border-slate-800 p-1.5" title={fraudRating}>
-              <div className="font-mono text-[8px] text-slate-400">FRAUD RATING</div>
-              <div className="font-extrabold text-rose-300">{fraudRatingShort}</div>
-            </div>
-            <div className="rounded-lg bg-slate-950/75 border border-slate-800 p-1.5">
-              <div className="font-mono text-[8px] text-slate-400">EXPOSURE (DEDUP)</div>
-              <div className="font-extrabold text-amber-200">
-                €{Math.round(exposure.headline_eur).toLocaleString('en-US')}
-              </div>
-            </div>
-            <div className="rounded-lg bg-slate-950/75 border border-slate-800 p-1.5">
-              <div className="font-mono text-[8px] text-slate-400">CONFIRMED / BLOCKED</div>
-              <div className="font-extrabold text-white">
-                <span className="text-emerald-300">{confirmedFindings.length}</span> /{' '}
-                <span className="text-orange-300">{blockedCount}</span>
-              </div>
-            </div>
-            <div className="rounded-lg bg-slate-950/75 border border-slate-800 p-1.5">
-              <div className="font-mono text-[8px] text-slate-400">FS ERR / HALLUC.</div>
-              <div className="font-extrabold text-white">
-                <span className="text-cyan-300">{fsErrorsCount}</span> /{' '}
-                <span className="text-emerald-300">0</span>
-              </div>
-            </div>
-          </div>
-
-          {/* Top Confirmed Findings (clickable to Evidence — strictly 2 visible, zero clipping) */}
-          <div className="flex-1 overflow-y-auto space-y-1 text-[9.5px]">
-            {confirmedFindings.slice(0, 2).map((f) => (
-              <button
-                key={f.id}
-                type="button"
-                onClick={() => f.evidence_refs?.[0] && onOpenEvidence(f.evidence_refs[0])}
-                className="w-full text-left rounded bg-slate-950/80 hover:bg-slate-900 border border-slate-800 hover:border-amber-400/50 px-2 py-1 transition"
+                role="tooltip"
+                className="absolute z-50 w-72 rounded-xl border border-amber-400/75 bg-[#040a1a]/96 p-3 shadow-2xl text-[11px] pointer-events-none"
+                style={{
+                  left: `${Math.min(72, Math.max(24, hoveredBot.xPct))}%`,
+                  top: `${Math.max(12, hoveredBot.yPct - 8)}%`,
+                  transform: 'translate(-50%, -100%)',
+                }}
               >
-                <div className="flex items-center justify-between gap-1">
-                  <span className="font-bold text-white truncate">{f.title}</span>
-                  {f.amount > 0 && (
-                    <span className="font-mono text-[9px] text-amber-300 shrink-0">
-                      €{f.amount.toLocaleString('en-US')}
+                <div className="flex items-center justify-between gap-2 border-b border-slate-800 pb-1.5">
+                  <div>
+                    <div className="font-extrabold text-amber-200 flex items-center gap-1.5">
+                      <span className="rounded bg-amber-400/20 border border-amber-400/50 px-1.5 py-0.5 font-mono text-[10px] text-amber-200">
+                        {hoveredBot.callsign}
+                      </span>
+                      <span>{hoveredBot.name}</span>
+                    </div>
+                    <div className="font-mono text-[9.5px] text-slate-400 mt-0.5">
+                      {hoveredBot.role} · {hoveredBot.shortRole} · {hoveredBot.instructionVersion}
+                    </div>
+                  </div>
+                  <span
+                    className={`rounded px-1.5 py-0.5 font-mono text-[9px] uppercase ${
+                      hoveredBot.active ? 'bg-slate-800 text-cyan-300' : 'bg-slate-900 text-slate-500'
+                    }`}
+                  >
+                    {hoveredBot.status}
+                  </span>
+                </div>
+                <div className="mt-1.5 text-slate-200 text-[10.5px]">{hoveredBot.activity}</div>
+                <div className="grid grid-cols-2 gap-1.5 mt-2 font-mono text-[10px]">
+                  <div className="rounded bg-slate-950 p-1.5">
+                    <span className="text-slate-400 block text-[8.5px]">TOKENS IN / OUT · RATE</span>
+                    <span className="text-white font-bold">
+                      {hoveredBot.tokensIn.toLocaleString()} / {hoveredBot.tokensOut.toLocaleString()} ({hoveredBot.tokensPerSec}/s)
                     </span>
+                  </div>
+                  <div className="rounded bg-slate-950 p-1.5">
+                    <span className="text-slate-400 block text-[8.5px]">COST (€) · ITEMS</span>
+                    <span className="text-amber-200 font-bold">
+                      €{hoveredBot.costEur.toFixed(4)} · {hoveredBot.findingsCount}
+                    </span>
+                  </div>
+                </div>
+                <div className="mt-1.5 flex items-center justify-between font-mono text-[9.5px] text-slate-400">
+                  <span>Tools: {hoveredBot.tools}</span>
+                  <span className="text-cyan-300">Click for evidence →</span>
+                </div>
+              </div>
+            )}
+
+            {/* ===============================================================
+                CLICKED MONOLITH EVIDENCE & REASONING DRAWER (z-50)
+               =============================================================== */}
+            {selectedBot && (
+              <aside
+                aria-label={`Evidence drawer for ${selectedBot.name}`}
+                className="absolute right-3 top-3 bottom-3 w-[355px] max-w-[92%] z-50 rounded-2xl border-2 border-amber-400/75 bg-[#040a1a]/96 backdrop-blur-xl p-4 flex flex-col shadow-2xl text-xs"
+              >
+                <div className="flex items-start justify-between gap-2 border-b border-slate-800 pb-2.5">
+                  <div>
+                    <h3 className="text-sm font-extrabold text-amber-200 flex items-center gap-1.5">
+                      <Cpu className="w-4 h-4 text-amber-300" />
+                      <span className="font-mono text-xs bg-amber-400/20 px-1.5 py-0.5 rounded">
+                        {selectedBot.callsign}
+                      </span>
+                      <span>{selectedBot.name}</span>
+                    </h3>
+                    <div className="font-mono text-[10px] text-slate-400 mt-0.5">
+                      {selectedBot.role} · {selectedBot.model} · {selectedBot.instructionVersion}
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setSelectedBot(null)}
+                    aria-label="Close evidence drawer"
+                    className="rounded-lg p-1 text-slate-400 hover:bg-slate-800 hover:text-white"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                </div>
+
+                <div className="grid grid-cols-3 gap-1.5 my-2.5 font-mono text-[10px]">
+                  <div className="rounded bg-slate-950 p-2 border border-slate-800">
+                    <div className="text-slate-400 text-[8.5px]">TOKENS</div>
+                    <div className="text-white font-bold">{selectedBot.totalTokens.toLocaleString()}</div>
+                  </div>
+                  <div className="rounded bg-slate-950 p-2 border border-slate-800">
+                    <div className="text-slate-400 text-[8.5px]">COST (€)</div>
+                    <div className="text-amber-200 font-bold">€{selectedBot.costEur.toFixed(4)}</div>
+                  </div>
+                  <div className="rounded bg-slate-950 p-2 border border-slate-800">
+                    <div className="text-slate-400 text-[8.5px]">STATE</div>
+                    <div className="text-cyan-300 font-bold uppercase">{selectedBot.status}</div>
+                  </div>
+                </div>
+
+                <div className="text-[11px] text-slate-300 mb-2">
+                  <strong className="text-white">Activity:</strong> {selectedBot.activity}
+                </div>
+
+                <div className="flex-1 overflow-y-auto space-y-2 pr-1">
+                  {selectedBotEvidence.findings.length > 0 && (
+                    <div className="space-y-1.5">
+                      <div className="font-mono text-[10px] font-bold uppercase text-amber-300">
+                        Findings ({selectedBotEvidence.findings.length})
+                      </div>
+                      {selectedBotEvidence.findings.map((f) => {
+                        const rev = (run?.reviews ?? []).find((r) => r.finding_id === f.id);
+                        return (
+                          <div
+                            key={f.id}
+                            className="rounded-lg border border-slate-800 bg-slate-950/90 p-2.5 space-y-1"
+                          >
+                            <div className="flex items-center justify-between gap-1">
+                              <span className="font-bold text-white">{f.title}</span>
+                              <span
+                                className={`rounded px-1.5 py-0.5 font-mono text-[9px] font-bold ${
+                                  rev?.verdict === 'confirm'
+                                    ? 'bg-emerald-500/20 text-emerald-300'
+                                    : rev?.verdict === 'reject'
+                                      ? 'bg-rose-500/20 text-rose-300'
+                                      : 'bg-slate-800 text-slate-300'
+                                }`}
+                              >
+                                {rev ? rev.verdict.toUpperCase() : f.severity.toUpperCase()}
+                              </span>
+                            </div>
+                            <p className="text-[10.5px] text-slate-300">{f.source_excerpt}</p>
+                            {f.evidence_refs.length > 0 && (
+                              <div className="flex flex-wrap gap-1 pt-1">
+                                {f.evidence_refs.map((ref) => (
+                                  <button
+                                    key={ref}
+                                    type="button"
+                                    onClick={() => onOpenEvidence(ref)}
+                                    className="rounded bg-cyan-500/20 hover:bg-cyan-500/35 border border-cyan-400/40 px-1.5 py-0.5 font-mono text-[9.5px] text-cyan-200"
+                                  >
+                                    {ref} ↗
+                                  </button>
+                                ))}
+                              </div>
+                            )}
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+
+                  {selectedBotEvidence.reviews.length > 0 && (
+                    <div className="space-y-1.5">
+                      <div className="font-mono text-[10px] font-bold uppercase text-emerald-300">
+                        Independent Blind Reviewer Verdicts ({selectedBotEvidence.reviews.length})
+                      </div>
+                      {selectedBotEvidence.reviews.map((rev) => (
+                        <div
+                          key={rev.id}
+                          className="rounded-lg border border-slate-800 bg-slate-950/90 p-2 space-y-1"
+                        >
+                          <div className="flex items-center justify-between font-mono text-[10px]">
+                            <span className="text-white font-bold">{rev.finding_id}</span>
+                            <span
+                              className={
+                                rev.verdict === 'confirm'
+                                  ? 'text-emerald-300 font-bold'
+                                  : 'text-rose-300 font-bold'
+                              }
+                            >
+                              {rev.verdict.toUpperCase()}
+                            </span>
+                          </div>
+                          <p className="text-[10.5px] text-slate-300">{rev.reasons}</p>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+
+                  {selectedBotEvidence.findings.length === 0 && selectedBotEvidence.reviews.length === 0 && (
+                    <div className="rounded-lg border border-slate-800 bg-slate-950/70 p-3 text-slate-400 text-[11px]">
+                      {selectedBot.active
+                        ? 'No exceptions raised by this bot in the current run. All checks completed cleanly.'
+                        : 'This specialist role is IDLE (cycle not present in this engagement — zero findings invented).'}
+                    </div>
                   )}
                 </div>
-                <div className="font-mono text-[8.5px] text-cyan-300 truncate">
-                  Refs: {(f.evidence_refs ?? []).slice(0, 2).join(', ') || 'Cited'}
+              </aside>
+            )}
+
+            {showLegend && (
+              <div className="absolute right-3 bottom-3 z-40 rounded-lg border border-amber-400/50 bg-[#040a1a]/95 px-3 py-1.5 font-mono text-[10px] flex items-center gap-3 shadow-xl">
+                <span className="text-amber-300">● Assigned</span>
+                <span className="text-cyan-300">● Finding</span>
+                <span className="text-emerald-300">● Confirmed</span>
+                <span className="text-rose-300">● Fraud</span>
+                <span className="text-orange-300">● Rejected</span>
+                <span className="text-slate-500">● Idle (flat)</span>
+              </div>
+            )}
+
+            {showHelp && (
+              <div className="absolute right-3 bottom-3 z-50 w-76 rounded-xl border border-amber-400/60 bg-[#040a1a]/96 p-3 text-[11px] text-slate-200 shadow-2xl space-y-1.5">
+                <div className="flex items-center justify-between font-bold text-amber-200">
+                  <span>War Room v2 ({FORSE_APP_VERSION})</span>
+                  <button type="button" onClick={() => setShowHelp(false)} className="text-slate-400 hover:text-white">
+                    <X className="w-3.5 h-3.5" />
+                  </button>
                 </div>
-              </button>
-            ))}
+                <p className="text-slate-300">
+                  Exact 49 registry monoliths (17/16/16 tiers): active bots display animated amplitude-driven ECGs; idle bots show dim flatlines. Hover for full role/tokens/tools, click for Evidence drawer. Press <kbd className="px-1 rounded bg-slate-800">Esc</kbd> to close.
+                </p>
+              </div>
+            )}
           </div>
-
-          <button
-            type="button"
-            onClick={() => onNavigateTab('decisions')}
-            className="mt-1.5 w-full rounded-lg bg-amber-400/20 hover:bg-amber-400/30 border border-amber-400/55 py-1.5 font-mono text-[10px] font-extrabold text-amber-200 transition"
-          >
-            Single Human Gate · {signOffGate.badgeLabel} →
-          </button>
-        </section>
+        </div>
 
         {/* ===================================================================
-            LAYER 20: FRAMELESS REAL ACTIVE BOTS ON PAVILION MONOLITHS
-            Frames OFF (monolith stays visible!), 2-letter+2-digit Callsigns,
-            Original amplitude-driven animated ECG, hover full labels, click evidence!
-           =================================================================== */}
-        {activeBots.map((bot) => {
-          const ecgMode = bot.hasFraud
-            ? 'fraud'
-            : bot.status === 'working'
-              ? 'working'
-              : bot.hasRejected
-                ? 'rejected'
-                : bot.hasConfirmed || bot.status === 'done'
-                  ? 'confirm'
-                  : 'idle';
-
-          return (
-            <button
-              key={bot.role}
-              type="button"
-              data-testid={`monolith-${bot.callsign}`}
-              aria-label={`${bot.callsign} ${bot.name} — ${bot.status}, ${bot.totalTokens} tokens, ${bot.findingsCount} items`}
-              onMouseEnter={() => setHoveredBot(bot)}
-              onMouseLeave={() => setHoveredBot((cur) => (cur?.role === bot.role ? null : cur))}
-              onFocus={() => setHoveredBot(bot)}
-              onBlur={() => setHoveredBot((cur) => (cur?.role === bot.role ? null : cur))}
-              onClick={() => setSelectedBot(bot)}
-              style={{
-                left: `${bot.xPct}%`,
-                top: `${bot.yPct}%`,
-                transform: 'translate(-50%, -50%)',
-              }}
-              className="absolute z-20 w-[4.4%] min-w-[52px] px-1 py-0.5 text-center transition-transform duration-150 hover:scale-125 hover:z-40 focus:scale-125 focus:z-40 focus:outline-none bg-transparent border-0"
-            >
-              {/* Frameless Callsign + Live Status Dot */}
-              <div className="inline-flex items-center justify-center gap-1 rounded-full bg-[#020612]/78 px-1.5 py-0.25 shadow-[0_0_8px_rgba(0,0,0,0.9)]">
-                <span
-                  className={`font-mono text-[9.5px] font-black tracking-wider ${
-                    bot.hasFraud
-                      ? 'text-rose-300'
-                      : bot.status === 'working'
-                        ? 'text-amber-300'
-                        : 'text-amber-100'
-                  }`}
-                >
-                  {bot.callsign}
-                </span>
-                <span
-                  className={`w-1.5 h-1.5 rounded-full shrink-0 ${
-                    bot.hasFraud
-                      ? 'bg-rose-400 animate-ping'
-                      : bot.status === 'working'
-                        ? 'bg-amber-300 animate-pulse'
-                        : bot.status === 'error'
-                          ? 'bg-rose-500'
-                          : 'bg-emerald-400'
-                  }`}
-                />
-              </div>
-
-              {/* Original Amplitude-Driven Animated ECG directly on monolith face */}
-              <AnimatedEcgTrace mode={ecgMode} tokensPerSec={bot.tokensPerSec} animate={pulsesEnabled} />
-
-              {/* Compact Token/Finding micro-caption */}
-              <div className="font-mono text-[7.5px] font-bold text-slate-200 drop-shadow-[0_1px_2px_rgba(0,0,0,1)] leading-none">
-                {formatCompactTokens(bot.totalTokens)}t·{bot.findingsCount}f
-              </div>
-            </button>
-          );
-        })}
-
-        {/* ===================================================================
-            LAYER 50: HOVER TOOLTIP (FULL LABELS — NAME, CALLSIGN, ROLE, TOKENS, TOOLS)
-           =================================================================== */}
-        {hoveredBot && (
-          <div
-            role="tooltip"
-            className="absolute z-50 w-76 rounded-xl border border-amber-400/75 bg-[#040a1a]/96 p-3 shadow-2xl text-[11px] pointer-events-none"
-            style={{
-              left: `${Math.min(72, Math.max(24, hoveredBot.xPct))}%`,
-              top: `${Math.max(12, hoveredBot.yPct - 10)}%`,
-              transform: 'translate(-50%, -100%)',
-            }}
-          >
-            <div className="flex items-center justify-between gap-2 border-b border-slate-800 pb-1.5">
-              <div>
-                <div className="font-extrabold text-amber-200 flex items-center gap-1.5">
-                  <span className="rounded bg-amber-400/20 border border-amber-400/50 px-1.5 py-0.5 font-mono text-[10px] text-amber-200">
-                    {hoveredBot.callsign}
-                  </span>
-                  <span>{hoveredBot.name}</span>
-                </div>
-                <div className="font-mono text-[9.5px] text-slate-400 mt-0.5">
-                  {hoveredBot.role} · {hoveredBot.shortRole} · {hoveredBot.instructionVersion}
-                </div>
-              </div>
-              <span className="rounded bg-slate-800 px-1.5 py-0.5 font-mono text-[9.5px] uppercase text-cyan-300">
-                {hoveredBot.status}
-              </span>
-            </div>
-            <div className="mt-1.5 text-slate-200 text-[10.5px]">{hoveredBot.activity}</div>
-            <div className="grid grid-cols-2 gap-1.5 mt-2 font-mono text-[10px]">
-              <div className="rounded bg-slate-950 p-1.5">
-                <span className="text-slate-400 block text-[8.5px]">TOKENS IN / OUT · RATE</span>
-                <span className="text-white font-bold">
-                  {hoveredBot.tokensIn.toLocaleString()} / {hoveredBot.tokensOut.toLocaleString()} ({hoveredBot.tokensPerSec}/s)
-                </span>
-              </div>
-              <div className="rounded bg-slate-950 p-1.5">
-                <span className="text-slate-400 block text-[8.5px]">COST (€) · ITEMS</span>
-                <span className="text-amber-200 font-bold">
-                  €{hoveredBot.costEur.toFixed(4)} · {hoveredBot.findingsCount}
-                </span>
-              </div>
-            </div>
-            <div className="mt-1.5 flex items-center justify-between font-mono text-[9.5px] text-slate-400">
-              <span>Tools: {hoveredBot.tools}</span>
-              <span className="text-cyan-300">Click monolith for evidence →</span>
-            </div>
-          </div>
-        )}
-
-        {/* ===================================================================
-            CLICKED MONOLITH EVIDENCE & REASONING DRAWER (z-50)
-           =================================================================== */}
-        {selectedBot && (
-          <aside
-            aria-label={`Evidence drawer for ${selectedBot.name}`}
-            className="absolute right-3 top-[6%] bottom-[8.5%] w-[360px] max-w-[92%] z-50 rounded-2xl border-2 border-amber-400/75 bg-[#040a1a]/96 backdrop-blur-xl p-4 flex flex-col shadow-2xl text-xs"
-          >
-            <div className="flex items-start justify-between gap-2 border-b border-slate-800 pb-2.5">
-              <div>
-                <h3 className="text-sm font-extrabold text-amber-200 flex items-center gap-1.5">
-                  <Cpu className="w-4 h-4 text-amber-300" />
-                  <span className="font-mono text-xs bg-amber-400/20 px-1.5 py-0.5 rounded">
-                    {selectedBot.callsign}
-                  </span>
-                  <span>{selectedBot.name}</span>
-                </h3>
-                <div className="font-mono text-[10px] text-slate-400 mt-0.5">
-                  {selectedBot.role} · {selectedBot.model} · {selectedBot.instructionVersion}
-                </div>
-              </div>
-              <button
-                type="button"
-                onClick={() => setSelectedBot(null)}
-                aria-label="Close evidence drawer"
-                className="rounded-lg p-1 text-slate-400 hover:bg-slate-800 hover:text-white"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-
-            <div className="grid grid-cols-3 gap-1.5 my-2.5 font-mono text-[10px]">
-              <div className="rounded bg-slate-950 p-2 border border-slate-800">
-                <div className="text-slate-400 text-[8.5px]">TOKENS</div>
-                <div className="text-white font-bold">{selectedBot.totalTokens.toLocaleString()}</div>
-              </div>
-              <div className="rounded bg-slate-950 p-2 border border-slate-800">
-                <div className="text-slate-400 text-[8.5px]">COST (€)</div>
-                <div className="text-amber-200 font-bold">€{selectedBot.costEur.toFixed(4)}</div>
-              </div>
-              <div className="rounded bg-slate-950 p-2 border border-slate-800">
-                <div className="text-slate-400 text-[8.5px]">TOOLS</div>
-                <div className="text-cyan-300 font-bold truncate">{selectedBot.tools}</div>
-              </div>
-            </div>
-
-            <div className="text-[11px] text-slate-300 mb-2">
-              <strong className="text-white">Activity:</strong> {selectedBot.activity}
-            </div>
-
-            <div className="flex-1 overflow-y-auto space-y-2 pr-1">
-              {selectedBotEvidence.findings.length > 0 && (
-                <div className="space-y-1.5">
-                  <div className="font-mono text-[10px] font-bold uppercase text-amber-300">
-                    Findings ({selectedBotEvidence.findings.length})
-                  </div>
-                  {selectedBotEvidence.findings.map((f) => {
-                    const rev = (run?.reviews ?? []).find((r) => r.finding_id === f.id);
-                    return (
-                      <div
-                        key={f.id}
-                        className="rounded-lg border border-slate-800 bg-slate-950/90 p-2.5 space-y-1"
-                      >
-                        <div className="flex items-center justify-between gap-1">
-                          <span className="font-bold text-white">{f.title}</span>
-                          <span
-                            className={`rounded px-1.5 py-0.5 font-mono text-[9px] font-bold ${
-                              rev?.verdict === 'confirm'
-                                ? 'bg-emerald-500/20 text-emerald-300'
-                                : rev?.verdict === 'reject'
-                                  ? 'bg-rose-500/20 text-rose-300'
-                                  : 'bg-slate-800 text-slate-300'
-                            }`}
-                          >
-                            {rev ? rev.verdict.toUpperCase() : f.severity.toUpperCase()}
-                          </span>
-                        </div>
-                        <p className="text-[10.5px] text-slate-300">{f.source_excerpt}</p>
-                        {f.evidence_refs.length > 0 && (
-                          <div className="flex flex-wrap gap-1 pt-1">
-                            {f.evidence_refs.map((ref) => (
-                              <button
-                                key={ref}
-                                type="button"
-                                onClick={() => onOpenEvidence(ref)}
-                                className="rounded bg-cyan-500/20 hover:bg-cyan-500/35 border border-cyan-400/40 px-1.5 py-0.5 font-mono text-[9.5px] text-cyan-200"
-                              >
-                                {ref} ↗
-                              </button>
-                            ))}
-                          </div>
-                        )}
-                      </div>
-                    );
-                  })}
-                </div>
-              )}
-
-              {selectedBotEvidence.reviews.length > 0 && (
-                <div className="space-y-1.5">
-                  <div className="font-mono text-[10px] font-bold uppercase text-emerald-300">
-                    Independent Blind Reviewer Verdicts ({selectedBotEvidence.reviews.length})
-                  </div>
-                  {selectedBotEvidence.reviews.map((rev) => (
-                    <div
-                      key={rev.id}
-                      className="rounded-lg border border-slate-800 bg-slate-950/90 p-2 space-y-1"
-                    >
-                      <div className="flex items-center justify-between font-mono text-[10px]">
-                        <span className="text-white font-bold">{rev.finding_id}</span>
-                        <span
-                          className={
-                            rev.verdict === 'confirm'
-                              ? 'text-emerald-300 font-bold'
-                              : 'text-rose-300 font-bold'
-                          }
-                        >
-                          {rev.verdict.toUpperCase()}
-                        </span>
-                      </div>
-                      <p className="text-[10.5px] text-slate-300">{rev.reasons}</p>
-                    </div>
-                  ))}
-                </div>
-              )}
-
-              {selectedBotEvidence.findings.length === 0 && selectedBotEvidence.reviews.length === 0 && (
-                <div className="rounded-lg border border-slate-800 bg-slate-950/70 p-3 text-slate-400 text-[11px]">
-                  No exceptions raised by this bot in the current run. All checks completed cleanly.
-                </div>
-              )}
-            </div>
-          </aside>
-        )}
-
-        {/* ===================================================================
-            BOTTOM UTILITY BAR (Engagements, Brain Scan, Tools, Settings, Help)
+            BOTTOM UTILITY BAR (docked cleanly at bottom of 1438x789 — ZERO clip!)
            =================================================================== */}
         <footer
-          className={`absolute left-[1.5%] right-[1.5%] bottom-[1.0%] z-30 rounded-xl border px-2.5 py-1 flex flex-wrap items-center justify-between gap-2 text-[10px] ${screenGlass}`}
+          className={`w-full shrink-0 border-t border-amber-400/25 bg-[#040a1a]/96 px-3 py-1.5 flex flex-wrap items-center justify-between gap-2 text-[10px] z-30`}
         >
           <div className="flex flex-wrap items-center gap-1.5">
             <button
@@ -1216,9 +1469,12 @@ export const WarRoomV2: React.FC<WarRoomV2Props> = ({
           </div>
 
           <div className="flex flex-wrap items-center gap-1.5 font-mono text-[9.5px]">
-            <span className="inline-flex items-center gap-1 rounded bg-slate-950/85 border border-slate-700 px-2 py-0.5 text-cyan-200">
+            <span
+              data-testid="warroom-v2-monolith-count"
+              className="inline-flex items-center gap-1 rounded bg-slate-950/85 border border-slate-700 px-2 py-0.5 text-cyan-200"
+            >
               <Layers className="w-3 h-3 text-amber-300" />
-              Active: <strong>{activeBots.length}</strong>/{totalRegistryBots} ({idleHiddenCount} idle)
+              Monoliths: <strong>{monolithBots.length}</strong> ({activeCount} active · {idleCount} idle)
             </span>
             <button
               type="button"
@@ -1248,7 +1504,7 @@ export const WarRoomV2: React.FC<WarRoomV2Props> = ({
               onClick={() => setPulsesEnabled((v) => !v)}
               className="rounded border border-slate-700 bg-slate-950/80 px-1.5 py-0.5 text-slate-300 hover:text-white"
             >
-              Pulses: {pulsesEnabled ? 'ON' : 'OFF'}
+              Beams: {pulsesEnabled ? 'ON' : 'OFF'}
             </button>
             <button
               type="button"
@@ -1267,30 +1523,6 @@ export const WarRoomV2: React.FC<WarRoomV2Props> = ({
             </button>
           </div>
         </footer>
-
-        {showLegend && (
-          <div className="absolute right-4 bottom-10 z-40 rounded-lg border border-amber-400/50 bg-[#040a1a]/95 px-3 py-1.5 font-mono text-[10px] flex items-center gap-3 shadow-xl">
-            <span className="text-amber-300">● Assigned</span>
-            <span className="text-cyan-300">● Finding</span>
-            <span className="text-emerald-300">● Confirmed</span>
-            <span className="text-rose-300">● Fraud</span>
-            <span className="text-orange-300">● Rejected</span>
-          </div>
-        )}
-
-        {showHelp && (
-          <div className="absolute right-4 bottom-10 z-50 w-72 rounded-xl border border-amber-400/60 bg-[#040a1a]/96 p-3 text-[11px] text-slate-200 shadow-2xl space-y-1.5">
-            <div className="flex items-center justify-between font-bold text-amber-200">
-              <span>War Room v2 Controls ({FORSE_APP_VERSION})</span>
-              <button type="button" onClick={() => setShowHelp(false)} className="text-slate-400 hover:text-white">
-                <X className="w-3.5 h-3.5" />
-              </button>
-            </div>
-            <p className="text-slate-300">
-              Hover any frameless monolith callsign (e.g. <code>TL01</code>, <code>PR01</code>) for live tokens/rate/tools; click to open its Evidence &amp; Blind Reviewer drawer. Press <kbd className="px-1 rounded bg-slate-800">Esc</kbd> to close.
-            </p>
-          </div>
-        )}
       </div>
 
       {/* =====================================================================
@@ -1298,13 +1530,13 @@ export const WarRoomV2: React.FC<WarRoomV2Props> = ({
          ===================================================================== */}
       <div className="md:hidden p-3 space-y-3 text-xs">
         <div className="relative rounded-xl overflow-hidden border border-amber-400/40">
-          <img src="/warroom-v2.webp" alt="War Room v2" className="w-full h-40 object-cover opacity-80" />
+          <img src="/warroombackdrop.webp" alt="War Room v2" className="w-full h-40 object-cover opacity-80" />
           <div className="absolute inset-0 bg-gradient-to-t from-[#020612] via-[#020612]/40 to-transparent p-3 flex flex-col justify-end">
             <div className="font-extrabold text-amber-200 text-sm">
               {run?.engagement?.name || 'War Room v2'} · v{run?.project_version ?? 1}
             </div>
             <div className="font-mono text-[10px] text-cyan-300">
-              {verdict} · {fraudRating} · €{Math.round(exposure.headline_eur).toLocaleString('en-US')}
+              {verdict} · {fraudRatingShort} · €{Math.round(exposure.headline_eur).toLocaleString('en-US')}
             </div>
           </div>
         </div>
@@ -1333,20 +1565,22 @@ export const WarRoomV2: React.FC<WarRoomV2Props> = ({
 
         <div className="rounded-xl border border-slate-800 bg-slate-950/90 p-3 space-y-2">
           <div className="font-mono text-[10px] font-bold uppercase text-amber-300">
-            Active Real Bots ({activeBots.length}/{totalRegistryBots})
+            All 49 Registry Bots ({activeCount} active · {idleCount} idle)
           </div>
           <div className="grid grid-cols-3 gap-1.5">
-            {activeBots.map((bot) => (
+            {monolithBots.map((bot) => (
               <button
                 key={bot.role}
                 type="button"
                 onClick={() => setSelectedBot(bot)}
-                className="rounded-lg border border-slate-800 bg-slate-900/90 p-1.5 text-left"
+                className={`rounded-lg border border-slate-800 bg-slate-900/90 p-1.5 text-left ${
+                  bot.active ? 'opacity-100' : 'opacity-45'
+                }`}
               >
                 <div className="font-mono text-[10px] font-black text-amber-200">{bot.callsign}</div>
                 <div className="text-[9.5px] text-slate-300 truncate">{bot.name}</div>
                 <AnimatedEcgTrace
-                  mode={bot.hasFraud ? 'fraud' : bot.status === 'working' ? 'working' : 'confirm'}
+                  mode={!bot.active ? 'idle' : bot.hasFraud ? 'fraud' : bot.status === 'working' ? 'working' : 'confirm'}
                   tokensPerSec={bot.tokensPerSec}
                   animate={pulsesEnabled}
                 />
