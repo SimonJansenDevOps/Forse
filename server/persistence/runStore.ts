@@ -85,6 +85,8 @@ const DEFAULT_APP_SETTINGS: AppSettings = {
   demo_run_cap: 5,
   track_tokens_cost: true,
   show_progress_bar: true,
+  display_landing_scroll_animation: false,
+  use_live_warroom: true,
   inject_uncited_test: false,
   simulate_double_split: false,
   show_test_elements: false,

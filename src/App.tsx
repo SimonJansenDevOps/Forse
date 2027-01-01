@@ -73,6 +73,8 @@ const DEFAULT_SETTINGS: AppSettings = {
   demo_run_cap: 5,
   track_tokens_cost: true,
   show_progress_bar: true,
+  display_landing_scroll_animation: false,
+  use_live_warroom: true,
   inject_uncited_test: false,
   simulate_double_split: false,
   show_test_elements: false,
@@ -83,22 +85,8 @@ const DEFAULT_SETTINGS: AppSettings = {
 };
 
 export default function App() {
-  const [activeTab, setActiveTab] = useState<TabId>('engagements');
-  const [warRoomV2Default, setWarRoomV2Default] = useState<boolean>(() => {
-    try {
-      return window.localStorage.getItem('forse_warroom_v2_default') === 'true';
-    } catch {
-      return false;
-    }
-  });
-  const handleToggleDefaultV2 = (next: boolean) => {
-    setWarRoomV2Default(next);
-    try {
-      window.localStorage.setItem('forse_warroom_v2_default', String(next));
-    } catch {
-      // ignore storage errors
-    }
-  };
+  const [activeTab, setActiveTab] = useState<TabId>('warroom');
+  const [showLandingIntro, setShowLandingIntro] = useState<boolean>(false);
   const [settingsTab, setSettingsTab] = useState<SettingsTabId>('providers');
   const [toolsOpen, setToolsOpen] = useState(false);
   const [rerunConfirmOpen, setRerunConfirmOpen] = useState(false);
@@ -235,9 +223,16 @@ export default function App() {
           if (h.providerStatus?.active_provider) setActiveProvider(h.providerStatus.active_provider);
           if (Array.isArray(h.testSets)) setTestSets(h.testSets);
         }
+        let loadedSettings: AppSettings = DEFAULT_SETTINGS;
         if (setRes.ok) {
           const s = await setRes.json();
-          if (s.settings) setAppSettings(s.settings);
+          if (s.settings) {
+            loadedSettings = { ...DEFAULT_SETTINGS, ...s.settings };
+            setAppSettings(loadedSettings);
+            if (loadedSettings.display_landing_scroll_animation) {
+              setShowLandingIntro(true);
+            }
+          }
         }
         if (regRes.ok) {
           const r = await regRes.json();
@@ -245,7 +240,37 @@ export default function App() {
         }
         if (sessRes.ok) {
           const ss = await sessRes.json();
-          setSessions(ss.sessions ?? []);
+          const list: EngagementSessionRow[] = ss.sessions ?? [];
+          setSessions(list);
+          // §11 Startup routing: returning user last opened engagement OR seeded fraud engagement in selected War Room
+          if (list.length > 0) {
+            let lastId: string | null = null;
+            try {
+              lastId = window.localStorage.getItem('forse_last_opened_set_id');
+            } catch {
+              lastId = null;
+            }
+            const startupSession =
+              (lastId ? list.find((s) => s.set_id === lastId) : null) ??
+              list.find((s) => s.set_id === 'set-6-hidden-iban-fraud') ??
+              list.find((s) => /fraud/i.test(String(s.verdict || s.name || ''))) ??
+              list[0];
+            if (startupSession) {
+              setActiveSetId(startupSession.set_id);
+              const dsRes = await fetch(`/api/dataset?testsetId=${encodeURIComponent(startupSession.set_id)}`);
+              if (dsRes.ok) setDataset(await dsRes.json());
+              if (startupSession.latest_run_id) {
+                const rRes = await fetch(`/api/history/runs/${encodeURIComponent(startupSession.latest_run_id)}`);
+                if (rRes.ok) {
+                  setRun(await rRes.json());
+                  setReadOnlyHistoryMode(true);
+                }
+              }
+              setActiveTab('warroom');
+            }
+          } else {
+            setActiveTab('engagements');
+          }
         }
         if (erpRes.ok) {
           const erp = await erpRes.json();
@@ -321,8 +346,13 @@ export default function App() {
     versionRunId?: string,
     targetTab?: TabId,
   ) => {
-    const resolvedTab: TabId = targetTab ?? (warRoomV2Default ? 'warroom_v2' : 'warroom');
+    const resolvedTab: TabId = targetTab ?? 'warroom';
     setActiveSetId(session.set_id);
+    try {
+      window.localStorage.setItem('forse_last_opened_set_id', session.set_id);
+    } catch {
+      // ignore storage errors
+    }
     const dsRes = await fetch(`/api/dataset?testsetId=${encodeURIComponent(session.set_id)}`);
     if (dsRes.ok) setDataset(await dsRes.json());
 
@@ -354,7 +384,7 @@ export default function App() {
     setRun(null);
     setReadOnlyHistoryMode(false);
     if (autoRun && newSetId) {
-      setActiveTab(warRoomV2Default ? 'warroom_v2' : 'warroom');
+      setActiveTab('warroom');
       void launchRun({ engagementId: payload.metadata.id, testsetId: newSetId });
     } else {
       setActiveTab('bot_brain_scan');
@@ -529,9 +559,14 @@ export default function App() {
     test_element_flags: appSettings.test_element_flags as TestElementsVisibilityConfig['test_element_flags'],
   };
 
+  // §11 Single War Room nav entry (no competing War Room v1 + v2 items when Live War Room is selected)
+  const useLiveWarRoom = appSettings.use_live_warroom !== false;
   const engagementNavItems: Array<{ id: TabId; label: string; icon: React.ReactNode }> = [
-    { id: 'warroom', label: 'War Room', icon: <ShieldCheck className="w-3.5 h-3.5" /> },
-    { id: 'warroom_v2', label: 'War Room v2', icon: <Sparkles className="w-3.5 h-3.5 text-amber-300" /> },
+    {
+      id: 'warroom',
+      label: 'War Room',
+      icon: useLiveWarRoom ? <Sparkles className="w-3.5 h-3.5 text-amber-300" /> : <ShieldCheck className="w-3.5 h-3.5" />,
+    },
     { id: 'fs_fraud', label: 'FS & Fraud', icon: <Calculator className="w-3.5 h-3.5" /> },
     { id: 'bot_brain_scan', label: 'Bot Brain Scan', icon: <FileSearch className="w-3.5 h-3.5" /> },
     { id: 'diagrams', label: 'Diagrams', icon: <GitMerge className="w-3.5 h-3.5" /> },
@@ -880,14 +915,44 @@ export default function App() {
         </div>
       )}
 
-      {/* MAIN WORKSPACE */}
-      {activeTab === 'warroom_v2' ? (
+      {/* §11 OPTIONAL STARTUP LANDING SCROLL ANIMATION (only shown when Settings checkbox is checked!) */}
+      {showLandingIntro && (
+        <div
+          data-testid="startup-landing-intro"
+          className="fixed inset-0 z-[120] bg-[#020612]/96 backdrop-blur-xl flex flex-col items-center justify-center p-6 text-center space-y-5"
+        >
+          <img
+            src="/forse-logo-transparent.png"
+            alt="Forse Logo"
+            className="w-32 h-32 object-contain animate-pulse"
+          />
+          <div className="space-y-2 max-w-lg">
+            <div className="font-mono text-xs tracking-[0.28em] uppercase text-amber-300">
+              FORSE {FORSE_APP_VERSION} · ASSURANCE, RE-ASSURED
+            </div>
+            <h1 className="text-3xl font-extrabold text-white tracking-tight">
+              The AI audit team that checks itself.
+            </h1>
+            <p className="text-xs text-slate-300">
+              18 specialist monolith groups · 49 real registry bots · blind reviewer isolation · human sign-off gate.
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => setShowLandingIntro(false)}
+            className="rounded-xl bg-amber-400 hover:bg-amber-300 px-6 py-2.5 text-xs font-extrabold text-slate-950 shadow-[0_0_24px_rgba(245,197,66,0.45)]"
+          >
+            Enter {useLiveWarRoom ? 'Live War Room' : 'War Room'} →
+          </button>
+        </div>
+      )}
+
+      {/* MAIN WORKSPACE (§11: single War Room route controlled by Settings -> Runtime -> Use live warroom) */}
+      {(activeTab === 'warroom' || activeTab === 'warroom_v2') && useLiveWarRoom ? (
         <WarRoomV2
           run={run}
           liveEvent={liveEvent}
-          isDefaultV2={warRoomV2Default}
-          onToggleDefaultV2={handleToggleDefaultV2}
-          onNavigateTab={(tab) => setActiveTab(tab)}
+          onNavigateTab={(tab) => setActiveTab(tab === 'warroom_v2' ? 'warroom' : tab)}
           onOpenEvidence={(ref) => {
             setHighlightedRef(ref);
             setActiveTab('evidence');
@@ -897,7 +962,7 @@ export default function App() {
           onStopRun={handleStopRun}
           onOpenRerunConfirm={() => setRerunConfirmOpen(true)}
         />
-      ) : activeTab === 'warroom' ? (
+      ) : activeTab === 'warroom' || activeTab === 'warroom_v2' ? (
         <WarRoom
           run={run}
           liveEvent={liveEvent}

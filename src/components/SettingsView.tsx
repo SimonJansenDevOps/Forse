@@ -513,6 +513,30 @@ export const SettingsView: React.FC<Props> = ({
                 />
                 Show live progress bar in War Room center table
               </label>
+              <label className="flex items-center gap-2 text-amber-200 font-semibold cursor-pointer">
+                <input
+                  type="checkbox"
+                  data-testid="setting-display-landing-scroll"
+                  checked={Boolean(draft.display_landing_scroll_animation)}
+                  onChange={(e) => {
+                    setDraft((d) => ({ ...d, display_landing_scroll_animation: e.target.checked }));
+                    setDirty(true);
+                  }}
+                />
+                Display landing scroll animation at startup
+              </label>
+              <label className="flex items-center gap-2 text-cyan-200 font-semibold cursor-pointer">
+                <input
+                  type="checkbox"
+                  data-testid="setting-use-live-warroom"
+                  checked={draft.use_live_warroom !== false}
+                  onChange={(e) => {
+                    setDraft((d) => ({ ...d, use_live_warroom: e.target.checked }));
+                    setDirty(true);
+                  }}
+                />
+                Use live warroom
+              </label>
             </div>
           </div>
         </div>

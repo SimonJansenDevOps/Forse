@@ -1,6 +1,6 @@
 import type { BotAssignment, BotRoleId, WorkerRole } from './schemas.js';
 
-export const FORSE_APP_VERSION = 'v1.8.2';
+export const FORSE_APP_VERSION = 'v1.9.0';
 export const FORSE_BASELINE_VERSION = 'v1.1.68';
 export const DEFAULT_GEMINI_MODEL = 'gemini-3.5-flash-lite';
 export const USD_TO_EUR = 0.92;
@@ -14,6 +14,26 @@ export interface AppReleaseChangelogEntry {
 }
 
 export const APP_RELEASE_CHANGELOG: AppReleaseChangelogEntry[] = [
+  {
+    version: 'v1.9.0',
+    date: '2027-01-01',
+    type: 'functionality',
+    summary:
+      'Forse War Room Final Backdrop, 8 Catmull-Rom Light Beams, 18 Monolith Bot Groups & Classic/Live Interface Parity: uses approved warroombackdrop-final.webp (aspect-locked, zero distortion) and 18 transparent monoliths extracted from monoliths.webp (no feet/frames/halos) at exact §5 positions; maps all 49 real registry bots across 18 display groups (Self-Improver = group 18) with identical solid opaque hover cards and click drill-down in both Live War Room and Classic War Room; draws exact 8 warm orange/gold Catmull-Rom spline beams with shared Beam 6/7 junction pulsing in phase with screen surrounds and transparent table logo; adds persisted Settings -> Runtime checkboxes ("Display landing scroll animation at startup" and "Use live warroom") with single War Room routing.',
+    files_changed: [
+      'public/warroombackdrop-final.webp',
+      'public/monoliths/monolith-01.png..18.png',
+      'shared/warRoomGroups.ts',
+      'shared/schemas.ts',
+      'shared/registry.ts',
+      'src/components/BotGroupOverlays.tsx',
+      'src/components/WarRoomV2.tsx',
+      'src/components/WarRoom.tsx',
+      'src/components/SettingsView.tsx',
+      'src/App.tsx',
+      'tests/forse.acceptance.test.ts',
+    ],
+  },
   {
     version: 'v1.8.2',
     date: '2027-01-01',

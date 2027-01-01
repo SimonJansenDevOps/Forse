@@ -1310,6 +1310,8 @@ export const AppSettingsSchema = z.object({
   rate_limit_pacing_ms: z.number().int().min(0).max(5000).default(150),
   track_tokens_cost: z.boolean().default(true),
   show_progress_bar: z.boolean().default(true),
+  display_landing_scroll_animation: z.boolean().default(false),
+  use_live_warroom: z.boolean().default(true),
   inject_uncited_test: z.boolean().default(false),
   simulate_double_split: z.boolean().default(false),
   show_test_elements: z.boolean().default(false),

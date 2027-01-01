@@ -1411,7 +1411,7 @@ describe('Forse v2 — Comprehensive Acceptance Suite (All 6 Real Sets, Self-Imp
       const pilotRes = await fetch(`${base}/api/pilot-instructions`).then((r) => r.json());
       expect(pilotRes.files_count).toBe(15);
       expect(pilotRes.expected_files_count).toBe(15);
-      expect(pilotRes.app_version).toBe('v1.8.2');
+      expect(pilotRes.app_version).toBe('v1.9.0');
       expect(pilotRes.canary_verification?.blind_canary_status).toBe('PASS');
       expect(pilotRes.canary_verification?.summary).toContain('WORKER_REASONING_CANARY_MARKER_99182');
       expect(pilotRes.pilot_status).toBe('candidate_awaiting_gate_and_approval');
@@ -1438,7 +1438,7 @@ describe('Forse v2 — Comprehensive Acceptance Suite (All 6 Real Sets, Self-Imp
 
       // 4. Registry export has 49 bots (47 + personnel_payroll + reviewer_personnel_payroll), verbatim pilot instruction_text, canReadGroundTruth=false
       const exportRes = await fetch(`${base}/api/registry/export.json`).then((r) => r.json());
-      expect(exportRes.forse_version).toBe('v1.8.2');
+      expect(exportRes.forse_version).toBe('v1.9.0');
       expect(exportRes.total_bots).toBe(49);
       const o2cW = exportRes.bots.find((b: any) => b.role === 'o2c_worker');
       const o2cR = exportRes.bots.find((b: any) => b.role === 'o2c_reviewer');
@@ -1464,7 +1464,7 @@ describe('Forse v2 — Comprehensive Acceptance Suite (All 6 Real Sets, Self-Imp
         if (runState.status === 'awaiting_human_signoff' || runState.status === 'completed') break;
         await new Promise((r) => setTimeout(r, 30));
       }
-      expect(runState.app_version).toBe('v1.8.2');
+      expect(runState.app_version).toBe('v1.9.0');
       expect(runState.materiality_setting_label).toContain('No materiality set — fraud reported without threshold');
       expect(runState.prompt_assembly_log.length).toBe(6);
       const revLog = runState.prompt_assembly_log.find((p: any) => p.role === 'reviewer_process_audit');
@@ -1478,9 +1478,9 @@ describe('Forse v2 — Comprehensive Acceptance Suite (All 6 Real Sets, Self-Imp
 
       // 6. Changelog endpoint returns v1.5.0 + v1.4.2 + v1.4.1 + v1.4.0 + v1.1.68 baseline
       const chg = await fetch(`${base}/api/changelog`).then((r) => r.json());
-      expect(chg.app_version).toBe('v1.8.2');
+      expect(chg.app_version).toBe('v1.9.0');
       expect(chg.baseline_version).toBe('v1.1.68');
-      expect(chg.changelog.some((c: any) => c.version === 'v1.8.2' && c.type === 'tweak')).toBe(true);
+      expect(chg.changelog.some((c: any) => c.version === 'v1.9.0' && c.type === 'functionality')).toBe(true);
       expect(chg.changelog.some((c: any) => c.version === 'v1.5.0' && c.type === 'functionality')).toBe(true);
       expect(chg.changelog.some((c: any) => c.version === 'v1.4.2' && c.type === 'tweak')).toBe(true);
       expect(chg.changelog.some((c: any) => c.version === 'v1.4.0' && c.type === 'functionality')).toBe(true);
@@ -2104,6 +2104,64 @@ describe('Forse v2 — Comprehensive Acceptance Suite (All 6 Real Sets, Self-Imp
       expect(resolveRes.status).toBe(200);
       const r3Done = await waitForStatus(r3Paused.id, ['awaiting_human_signoff', 'completed']);
       expect(['awaiting_human_signoff', 'completed']).toContain(r3Done.status);
+    } finally {
+      server.close();
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
+
+  it('24. War Room v1.9.0 Parity & Assets: Exact 18 groups covering 49/49 registry bots, 18 extracted monolith PNGs + backdrop + logo, 8 Catmull-Rom beams with Beam 6/7 junction, and persisted Settings checkboxes', async () => {
+    const {
+      WAR_ROOM_18_GROUPS,
+      verifyAllRegistryBotsMapped,
+      buildWarRoom18GroupStates,
+    } = await import('../shared/warRoomGroups.js');
+
+    // 1. Exact 18 display groups, 49/49 registry bots mapped, 0 unmapped, 0 duplicates, Self-Improver = group #18
+    expect(WAR_ROOM_18_GROUPS.length).toBe(18);
+    expect(WAR_ROOM_18_GROUPS[17].name).toBe('Self-Improver');
+    const coverage = verifyAllRegistryBotsMapped();
+    expect(coverage.totalRegistry).toBe(49);
+    expect(coverage.totalMapped).toBe(49);
+    expect(coverage.unmapped).toEqual([]);
+    expect(coverage.duplicates).toEqual([]);
+
+    // 2. Verify all 18 extracted monolith transparent PNGs + final backdrop + transparent logo exist
+    const pubDir = path.resolve(process.cwd(), 'public');
+    expect(fs.existsSync(path.join(pubDir, 'warroombackdrop-final.webp'))).toBe(true);
+    expect(fs.existsSync(path.join(pubDir, 'forse-logo-transparent.png'))).toBe(true);
+    for (let i = 1; i <= 18; i++) {
+      const p = path.join(pubDir, 'monoliths', `monolith-${String(i).padStart(2, '0')}.png`);
+      expect(fs.existsSync(p)).toBe(true);
+      expect(fs.statSync(p).size).toBeGreaterThan(2000);
+    }
+
+    // 3. Verify idle & active state building from real run data (never hides idle groups)
+    const idleGroups = buildWarRoom18GroupStates(null);
+    expect(idleGroups.length).toBe(18);
+    expect(idleGroups.every((g) => g.status === 'IDLE' && g.totalTokens === null)).toBe(true);
+
+    // 4. Verify persisted Settings checkboxes (display_landing_scroll_animation & use_live_warroom)
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'forse-v190-'));
+    const storePath = path.join(tmpDir, 'history.json');
+    const app = createApp(storePath);
+    const server = await new Promise<ReturnType<typeof app.listen>>((resolve) => {
+      const s = app.listen(0, '127.0.0.1', () => resolve(s));
+    });
+    const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+    try {
+      const putRes = await fetch(`${base}/api/settings`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          display_landing_scroll_animation: true,
+          use_live_warroom: false,
+        }),
+      });
+      expect(putRes.status).toBe(200);
+      const getRes = await fetch(`${base}/api/settings`).then((r) => r.json());
+      expect(getRes.settings.display_landing_scroll_animation).toBe(true);
+      expect(getRes.settings.use_live_warroom).toBe(false);
     } finally {
       server.close();
       fs.rmSync(tmpDir, { recursive: true, force: true });

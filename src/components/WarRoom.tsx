@@ -6,6 +6,11 @@ import {
   dedupeConfirmedFindings,
   deriveCanonicalFraudRating,
 } from '@shared/p1Integrity';
+import {
+  buildWarRoom18GroupStates,
+  type WarRoomGroupRuntimeState,
+} from '@shared/warRoomGroups';
+import { GroupDrillDownModal, GroupHeartbeatSvg, GroupHoverCard } from './BotGroupOverlays';
 import { TestOnlyBlock, type TestElementsVisibilityConfig } from './TestOnlyBlock';
 
 export interface WarRoomLiveEvent {
@@ -341,6 +346,18 @@ export const WarRoom: React.FC<Props> = ({
 
   const [hoveredSeat, setHoveredSeat] = useState<{ id: SeatId; x: number; y: number } | null>(null);
   const [selectedSeatId, setSelectedSeatId] = useState<SeatId | null>(null);
+  const [hoveredGroup, setHoveredGroup] = useState<{ group: WarRoomGroupRuntimeState; x: number; y: number } | null>(null);
+  const [selectedGroupId, setSelectedGroupId] = useState<string | null>(null);
+  const lastFocusedGroupRef = useRef<HTMLButtonElement | null>(null);
+  const classicGroups = useMemo(() => buildWarRoom18GroupStates(run), [run]);
+  const selectedClassicGroup = useMemo(
+    () => (selectedGroupId ? classicGroups.find((g) => g.spec.id === selectedGroupId) ?? null : null),
+    [classicGroups, selectedGroupId],
+  );
+  const classicTotalBots = useMemo(() => classicGroups.reduce((s, g) => s + g.bots.length, 0), [classicGroups]);
+  const classicIsRecorded = Boolean(
+    run && run.status !== 'running' && run.status !== 'awaiting_human_escalation' && run.status !== 'paused',
+  );
   const [flightCards, setFlightCards] = useState<ActiveFlightCard[]>([]);
   const [expandedDecId, setExpandedDecId] = useState<string | null>(null);
   const [nowTick, setNowTick] = useState(0);
@@ -1393,7 +1410,7 @@ export const WarRoom: React.FC<Props> = ({
 
           {/* ITEM 7: CENTER WAR-ROOM LIVE PROGRESS BAR (Computed strictly from verified pairs — e.g. 19/20 = 95%) */}
           {(() => {
-            const totalJobs = run?.jobs?.length || 17;
+            const totalJobs = run?.jobs?.length ?? 0;
             const doneJobs =
               run?.jobs?.filter((j) => j.status === 'approved' || j.status === 'stopped_max_rework')
                 .length ?? 0;
@@ -1417,11 +1434,11 @@ export const WarRoom: React.FC<Props> = ({
                     {activeJob
                       ? `ACTIVE: ${activeJob.id} ${activeJob.title}`
                       : pct === 100
-                        ? `AUDIT RUN COMPLETE · ${doneJobs}/${totalJobs} BOT+REVIEWER PAIRS VERIFIED`
-                        : `PHASE: ${run?.current_layer?.replace(/_/g, ' ').toUpperCase() ?? 'READY'}`}
+                        ? `COMPLETE · 18 groups · ${classicTotalBots} bots · ${doneJobs}/${totalJobs} jobs/pairs`
+                        : `PHASE: ${run?.current_layer?.replace(/_/g, ' ').toUpperCase() ?? 'READY'} · 18 groups · ${classicTotalBots} bots`}
                   </span>
                   <span className="font-bold text-amber-300 shrink-0 ml-2">
-                    {doneJobs}/{totalJobs} · {pct}%
+                    {doneJobs}/{totalJobs} jobs/pairs · {pct}%
                   </span>
                 </div>
                 <div className="h-1.5 w-full rounded-full bg-slate-900/90 border border-slate-700/70 overflow-hidden">
@@ -1511,84 +1528,122 @@ export const WarRoom: React.FC<Props> = ({
           </div>
         </section>
 
-        {/* 10 BOTS SEATED AROUND THE OVAL TABLE (No Name Truncation / Zero Overlap) */}
-        {SEATS.map((seat) => {
-          const info = seatData[seat.id];
-          const isSelected = selectedSeatId === seat.id;
-          const totalTok = info.tokensIn + info.tokensOut;
-          const borderColor =
-            info.mode === 'fraud'
-              ? '#f43f5e'
-              : info.mode === 'disagree'
-                ? '#f59e0b'
-                : seat.color;
+        {/* §10 CLASSIC WAR ROOM PARITY: EXACT 18 GROUPED BOT BOXES (SAME ORDER, CALLSIGNS, HOVER & DRILL-DOWN AS LIVE WAR ROOM) */}
+        {(() => {
+          // 18 seats arranged cleanly around the classic oval table: 6 top, 3 left, 3 right, 6 bottom
+          const CLASSIC_18_RING: Array<{ x: number; y: number }> = [
+            { x: 10, y: 11 }, { x: 26, y: 9 }, { x: 42, y: 8 }, { x: 58, y: 8 }, { x: 74, y: 9 }, { x: 90, y: 11 },
+            { x: 8, y: 31 }, { x: 8, y: 50 }, { x: 8, y: 69 },
+            { x: 92, y: 31 }, { x: 92, y: 50 }, { x: 92, y: 69 },
+            { x: 10, y: 89 }, { x: 26, y: 91 }, { x: 42, y: 92 }, { x: 58, y: 92 }, { x: 74, y: 91 }, { x: 90, y: 89 },
+          ];
+          const calcHover = (el: HTMLElement) => {
+            const r = el.getBoundingClientRect();
+            const cardW = 336;
+            const cardH = 310;
+            const x = Math.min(window.innerWidth - cardW - 12, Math.max(12, r.left + r.width / 2 - cardW / 2));
+            const preferTop = r.top - cardH - 12;
+            const y = preferTop >= 12 ? preferTop : Math.min(window.innerHeight - cardH - 12, r.bottom + 12);
+            return { x, y };
+          };
+          return classicGroups.map((g, idx) => {
+            const pos = CLASSIC_18_RING[idx]!;
+            const borderColor =
+              g.status === 'FRAUD'
+                ? '#f43f5e'
+                : g.status === 'BLOCKED' || g.status === 'REJECTED'
+                  ? '#f97316'
+                  : g.status === 'RUNNING'
+                    ? '#f5c542'
+                    : g.active
+                      ? '#10b981'
+                      : '#334155';
+            return (
+              <button
+                key={g.spec.id}
+                type="button"
+                data-testid={`classic-group-${g.spec.index}`}
+                data-callsign={g.spec.callsign}
+                data-status={g.status}
+                aria-label={`${g.spec.callsign} ${g.spec.name} — ${g.status}`}
+                style={{
+                  left: `${pos.x}%`,
+                  top: `${pos.y}%`,
+                  borderColor,
+                }}
+                onMouseEnter={(e) => setHoveredGroup({ group: g, ...calcHover(e.currentTarget) })}
+                onMouseLeave={() => setHoveredGroup((cur) => (cur?.group.spec.id === g.spec.id ? null : cur))}
+                onFocus={(e) => setHoveredGroup({ group: g, ...calcHover(e.currentTarget) })}
+                onBlur={() => setHoveredGroup((cur) => (cur?.group.spec.id === g.spec.id ? null : cur))}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  lastFocusedGroupRef.current = e.currentTarget;
+                  setHoveredGroup(null);
+                  setSelectedGroupId(g.spec.id);
+                }}
+                className={`absolute -translate-x-1/2 -translate-y-1/2 w-[138px] px-2 py-1.5 rounded-[12px] bg-[#0b1732]/90 border-[1.5px] backdrop-blur-md cursor-pointer z-[8] text-left transition-transform duration-150 hover:scale-105 hover:z-[15] focus:outline-none focus:ring-2 focus:ring-amber-300 ${
+                  g.active ? 'opacity-100' : 'opacity-60'
+                }`}
+              >
+                <div className="flex items-center justify-between gap-1 mb-0.5">
+                  <span className="font-mono text-[9.5px] font-black text-amber-300 shrink-0">
+                    {g.spec.callsign}
+                  </span>
+                  <span className="text-[9.5px] font-extrabold text-white truncate">
+                    {g.spec.name}
+                  </span>
+                </div>
+                <div className="w-full h-[20px] rounded bg-[#030814]/90 border border-slate-700/40 px-1 flex items-center">
+                  <GroupHeartbeatSvg
+                    state={g.heartbeatState}
+                    status={g.status}
+                    tokensPerSec={g.tokensPerSec}
+                    animate={true}
+                    className="w-full h-4"
+                  />
+                </div>
+                <div className="flex items-center justify-between mt-0.5 font-mono text-[8.5px]">
+                  <span
+                    className={`font-bold uppercase ${
+                      g.status === 'FRAUD'
+                        ? 'text-rose-400'
+                        : g.status === 'BLOCKED' || g.status === 'REJECTED'
+                          ? 'text-orange-300'
+                          : g.status === 'RUNNING'
+                            ? 'text-amber-300'
+                            : g.active
+                              ? 'text-emerald-300'
+                              : 'text-slate-400'
+                    }`}
+                  >
+                    {g.status}
+                  </span>
+                  <span className="text-slate-300">
+                    {g.totalTokens !== null ? `${g.totalTokens.toLocaleString()}t` : '—'}
+                  </span>
+                </div>
+              </button>
+            );
+          });
+        })()}
 
-          return (
-            <div
-              key={seat.id}
-              style={{
-                left: `${seat.x * 100}%`,
-                top: `${seat.y * 100}%`,
-                borderColor,
-                boxShadow: isSelected
-                  ? `0 0 0 2px #ffffff, 0 0 28px ${seat.glow}`
-                  : info.mode === 'fraud'
-                    ? '0 0 26px rgba(244,63,94,0.6)'
-                    : info.mode === 'confirmed'
-                      ? '0 0 20px rgba(16,185,129,0.42)'
-                      : info.mode === 'thinking'
-                        ? `0 0 22px ${seat.glow}`
-                        : '0 10px 28px rgba(0,0,0,0.52)',
-              }}
-              onMouseEnter={(e) => setHoveredSeat({ id: seat.id, x: e.clientX, y: e.clientY })}
-              onMouseMove={(e) => setHoveredSeat({ id: seat.id, x: e.clientX, y: e.clientY })}
-              onMouseLeave={() => setHoveredSeat(null)}
-              onClick={(e) => {
-                e.stopPropagation();
-                setSelectedSeatId(seat.id);
-              }}
-              className={`absolute -translate-x-1/2 -translate-y-1/2 w-[164px] px-2.5 py-2 rounded-[14px] bg-[#0b1732]/84 border-[1.5px] backdrop-blur-md cursor-pointer z-[8] transition-transform duration-150 hover:scale-105 hover:z-[15] ${
-                info.mode === 'disagree' ? 'warroom-disagree-flash' : ''
-              }`}
-            >
-              <div className="flex items-center justify-between gap-1 mb-1">
-                <span className="text-[11px] font-extrabold text-white leading-none">
-                  {seat.name}
-                </span>
-                <span
-                  className="font-mono text-[7.5px] font-extrabold uppercase px-1.5 py-0.5 rounded border shrink-0"
-                  style={{
-                    color: seat.color,
-                    borderColor: seat.color,
-                    backgroundColor: seat.bg,
-                  }}
-                >
-                  {seat.tag}
-                </span>
-              </div>
-
-              <div className="w-full h-[28px] rounded-lg bg-[#030814]/90 border border-slate-700/40 overflow-hidden">
-                <canvas
-                  ref={(el) => {
-                    ecgCanvasRefs.current[seat.id] = el;
-                  }}
-                  width={240}
-                  height={52}
-                  className="w-full h-full block"
-                />
-              </div>
-
-              <div className="flex items-center justify-between mt-1 font-mono text-[9px]">
-                <span className="font-bold uppercase tracking-wider" style={{ color: info.statusColor }}>
-                  {info.statusLabel}
-                </span>
-                <span className="text-slate-300">
-                  {totalTok > 0 ? `${totalTok.toLocaleString()} tok` : info.version}
-                </span>
-              </div>
-            </div>
-          );
-        })}
+        {hoveredGroup && !selectedClassicGroup && (
+          <GroupHoverCard group={hoveredGroup.group} style={{ left: hoveredGroup.x, top: hoveredGroup.y }} />
+        )}
+        {selectedClassicGroup && (
+          <GroupDrillDownModal
+            group={selectedClassicGroup}
+            isRecordedRun={classicIsRecorded}
+            onClose={() => {
+              setSelectedGroupId(null);
+              setTimeout(() => lastFocusedGroupRef.current?.focus(), 0);
+            }}
+            onOpenEvidence={(ref) => {
+              setSelectedGroupId(null);
+              onOpenEvidence(ref);
+            }}
+          />
+        )}
 
         {/* SLIDING FINDING CARDS ACROSS THE OVAL TABLE */}
         <div className="absolute inset-0 pointer-events-none z-[12]">
