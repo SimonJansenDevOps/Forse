@@ -1,6 +1,6 @@
 import type { BotAssignment, BotRoleId, WorkerRole } from './schemas.js';
 
-export const FORSE_APP_VERSION = 'v1.7.0';
+export const FORSE_APP_VERSION = 'v1.7.1';
 export const FORSE_BASELINE_VERSION = 'v1.1.68';
 export const DEFAULT_GEMINI_MODEL = 'gemini-3.5-flash-lite';
 export const USD_TO_EUR = 0.92;
@@ -14,6 +14,21 @@ export interface AppReleaseChangelogEntry {
 }
 
 export const APP_RELEASE_CHANGELOG: AppReleaseChangelogEntry[] = [
+  {
+    version: 'v1.7.1',
+    date: '2027-01-01',
+    type: 'tweak',
+    summary:
+      'War Room v2 pavilion plate upgrade (warroom (1).webp + WARROOM-OVERLAY-PLACEMENT (1).md): frameless real-bot monoliths with 2-letter+2-digit callsigns and amplitude-driven animated ECG waveforms, tilted session-only left menu (War Room v2, FS & Fraud, Evidence, Diagrams, Report & Sign-off, Decisions Gate; Engagements in bottom bar), runtime table logo pulse + config-driven amphitheatre stair light pulses, table communication strictly behind labels, responsive 1438x789 + mobile layout with keyboard & reduced-motion support.',
+    files_changed: [
+      'public/warroom-v2.webp',
+      'src/components/WarRoomV2.tsx',
+      'shared/registry.ts',
+      'package.json',
+      'README.md',
+      'tests/forse.acceptance.test.ts',
+    ],
+  },
   {
     version: 'v1.7.0',
     date: '2027-01-01',
