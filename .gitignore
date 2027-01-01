@@ -1,7 +1,29 @@
+# Dependencies & build output
 node_modules/
 dist/
-.env
-.env.local
+coverage/
 *.log
 .DS_Store
-coverage/
+
+# Secrets & environment files (NEVER commit real keys)
+.env
+.env.*
+!.env.example
+
+# Runtime persistence, provider key vault, run history & verification packs
+data/
+bot-instructions/.backups/
+
+# Private test corpora, ground truth, expected sheets & archives
+*.zip
+Test data/
+forse-test-data-6-sets/
+forse-test-data-6-sets (1)/
+forse-test-data-10-scenarios/
+instructions-fix/
+landing-assets/
+*GROUND-TRUTH*
+*ground-truth*
+*EXPECTED*
+*expected-answer*
+ANTIGRAVITY-PROMPT-*.md
