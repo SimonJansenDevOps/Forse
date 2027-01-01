@@ -1,6 +1,6 @@
 import type { BotAssignment, BotRoleId, WorkerRole } from './schemas.js';
 
-export const FORSE_APP_VERSION = 'v1.6.0';
+export const FORSE_APP_VERSION = 'v1.6.1';
 export const FORSE_BASELINE_VERSION = 'v1.1.68';
 export const DEFAULT_GEMINI_MODEL = 'gemini-3.5-flash-lite';
 export const USD_TO_EUR = 0.92;
@@ -14,6 +14,23 @@ export interface AppReleaseChangelogEntry {
 }
 
 export const APP_RELEASE_CHANGELOG: AppReleaseChangelogEntry[] = [
+  {
+    version: 'v1.6.1',
+    date: '2027-01-01',
+    type: 'tweak',
+    summary:
+      'Single Human Review Gate alignment: unified single-source-of-truth pending count across Header, Report & Sign-Off, and Gate (all items counted, e.g. Case H = 15, Case E = 13); removed duplicate Decisions/Proposals/Typology lists below the gate (one list only); Sign-Off pinned last with dependency lock until all prerequisites are staged/approved (enforced in UI & API); enforced required bulk-reject rationale with visible red asterisk (*).',
+    files_changed: [
+      'shared/singleHumanGate.ts',
+      'shared/p1Integrity.ts',
+      'shared/registry.ts',
+      'server/engine/singleHumanGate.ts',
+      'server/index.ts',
+      'src/components/SingleHumanGatePanel.tsx',
+      'src/components/DecisionsAndDisagreements.tsx',
+      'tests/forse.acceptance.test.ts',
+    ],
+  },
   {
     version: 'v1.6.0',
     date: '2027-01-01',

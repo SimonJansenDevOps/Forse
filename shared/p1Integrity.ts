@@ -1,4 +1,5 @@
 import type { Finding, RunState } from './schemas.js';
+import { buildSingleHumanGateState, type SingleGateItem } from './singleHumanGate.js';
 
 // ============================================================================
 // P1.1 — SINGLE SCORE SOURCE OF TRUTH
@@ -147,28 +148,31 @@ export function computeSignOffGate(run: RunState | null | undefined): SignOffGat
     };
   }
 
-  const proposals = (run.leader_field_proposals ?? []).filter((p: any) => p.status === 'awaiting_approval');
-  const decisions = (run.decisions ?? []).filter((d) => !d.human_action || d.human_action.status === 'pending');
-  const pendingProposals = proposals.length;
-  const pendingDecisions = decisions.length;
-  const totalPending = pendingProposals + pendingDecisions;
-  const pendingItemsSummary = [
-    ...proposals.map((p: any) => `Proposal: ${p.label || p.field}`),
-    ...decisions.map((d) => `Decision ${d.id}: ${d.topic}`),
-  ];
+  // Single source of truth: derive ALL gate items from single_human_gate (or canonical builder for historical runs)
+  const gateItems: SingleGateItem[] =
+    Array.isArray(run.single_human_gate?.items) && run.single_human_gate.items.length > 0
+      ? run.single_human_gate.items
+      : buildSingleHumanGateState(run).items;
+
+  const pendingAll = gateItems.filter((i) => i.decision === 'pending');
+  const pendingNonSignOff = pendingAll.filter((i) => i.category !== 'signoff');
+  const pendingProposals = pendingAll.filter((i) => i.category === 'proposal').length;
+  const pendingDecisions = pendingAll.length - pendingProposals;
+  const totalPending = pendingAll.length;
+  const pendingItemsSummary = pendingAll.map((i) => `[${i.category.toUpperCase()}] ${i.title}`);
 
   const signed = Boolean(run.human_signoff?.signed);
-  if (signed && totalPending > 0) {
+  if (signed && pendingNonSignOff.length > 0) {
     return {
       pendingProposals,
       pendingDecisions,
-      totalPending,
+      totalPending: pendingNonSignOff.length,
       canSignOff: false,
       isSigned: true,
       isLegacySignedWithPending: true,
-      badgeLabel: `SIGNED (LEGACY) — ${totalPending} pending`,
-      blockReason: `Legacy sign-off recorded before gate enforcement: ${pendingProposals} proposals + ${pendingDecisions} decisions still pending.`,
-      pendingItemsSummary,
+      badgeLabel: `SIGNED (LEGACY) — ${pendingNonSignOff.length} pending`,
+      blockReason: `Legacy sign-off recorded before gate enforcement: ${pendingNonSignOff.length} single-gate item(s) still pending.`,
+      pendingItemsSummary: pendingNonSignOff.map((i) => `[${i.category.toUpperCase()}] ${i.title}`),
     };
   }
 
@@ -188,8 +192,8 @@ export function computeSignOffGate(run: RunState | null | undefined): SignOffGat
     };
   }
 
-  if (totalPending > 0) {
-    const reason = `Sign-off blocked: ${pendingProposals} proposals + ${pendingDecisions} decisions pending`;
+  if (pendingNonSignOff.length > 0) {
+    const reason = `Sign-off blocked: ${totalPending} gate item(s) pending (${pendingProposals} proposals + ${pendingDecisions} other gate items)`;
     return {
       pendingProposals,
       pendingDecisions,

@@ -1016,11 +1016,20 @@ export function createApp(customStorePath?: string, appOptions?: CreateAppOption
       gate.applied_at = now;
       gate.applied_by = actor;
 
-      // CASE 1: Zero rejects/edits -> NO RERUN NEEDED; seal sign-off if requested or GATE-SIGNOFF approved
+      // CASE 1: Zero rejects/edits -> NO RERUN NEEDED; seal sign-off ONLY if all prerequisite items are approved
       if (rejectedOrEdited.length === 0) {
         const signOffItem = gate.items.find((i) => i.id === 'GATE-SIGNOFF');
         const wantSignOff = Boolean(req.body?.sign_off) || signOffItem?.decision === 'approved';
         if (wantSignOff) {
+          const remainingPrereqs = gate.items.filter((i) => i.category !== 'signoff' && i.decision !== 'approved');
+          if (remainingPrereqs.length > 0) {
+            res.status(400).json({
+              error: `Sign-off depends on all prerequisite gate items being approved first (${remainingPrereqs.length} remaining).`,
+              code: 'SIGNOFF_PREREQS_PENDING',
+              remaining_prereqs: remainingPrereqs.length,
+            });
+            return;
+          }
           const so = req.body?.sign_off ?? {};
           state.human_signoff = {
             signed: true,
