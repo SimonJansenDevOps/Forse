@@ -14,6 +14,7 @@ import {
   Scale,
   Settings,
   ShieldCheck,
+  Sparkles,
   Wrench,
 } from 'lucide-react';
 import { createDefaultRegistry, DEFAULT_GEMINI_MODEL, FORSE_APP_VERSION } from '@shared/registry';
@@ -48,10 +49,12 @@ import { LowCpiCashAndRightsView } from './components/LowCpiCashAndRightsView';
 import { ReviewGateAndImproverView } from './components/ReviewGateAndImproverView';
 import { SettingsView, type SettingsTabId } from './components/SettingsView';
 import { WarRoom, type WarRoomLiveEvent } from './components/WarRoom';
+import { WarRoomV2 } from './components/WarRoomV2';
 
 type TabId =
   | 'engagements'
   | 'warroom'
+  | 'warroom_v2'
   | 'fs_fraud'
   | 'bot_brain_scan'
   | 'diagrams'
@@ -81,6 +84,21 @@ const DEFAULT_SETTINGS: AppSettings = {
 
 export default function App() {
   const [activeTab, setActiveTab] = useState<TabId>('engagements');
+  const [warRoomV2Default, setWarRoomV2Default] = useState<boolean>(() => {
+    try {
+      return window.localStorage.getItem('forse_warroom_v2_default') === 'true';
+    } catch {
+      return false;
+    }
+  });
+  const handleToggleDefaultV2 = (next: boolean) => {
+    setWarRoomV2Default(next);
+    try {
+      window.localStorage.setItem('forse_warroom_v2_default', String(next));
+    } catch {
+      // ignore storage errors
+    }
+  };
   const [settingsTab, setSettingsTab] = useState<SettingsTabId>('providers');
   const [toolsOpen, setToolsOpen] = useState(false);
   const [rerunConfirmOpen, setRerunConfirmOpen] = useState(false);
@@ -301,8 +319,9 @@ export default function App() {
   const handleOpenEngagement = async (
     session: EngagementSessionRow,
     versionRunId?: string,
-    targetTab: TabId = 'warroom',
+    targetTab?: TabId,
   ) => {
+    const resolvedTab: TabId = targetTab ?? (warRoomV2Default ? 'warroom_v2' : 'warroom');
     setActiveSetId(session.set_id);
     const dsRes = await fetch(`/api/dataset?testsetId=${encodeURIComponent(session.set_id)}`);
     if (dsRes.ok) setDataset(await dsRes.json());
@@ -319,7 +338,7 @@ export default function App() {
       setRun(null);
       setReadOnlyHistoryMode(false);
     }
-    setActiveTab(targetTab);
+    setActiveTab(resolvedTab);
   };
 
   const handleSignOffFromTable = async (session: EngagementSessionRow) => {
@@ -335,7 +354,7 @@ export default function App() {
     setRun(null);
     setReadOnlyHistoryMode(false);
     if (autoRun && newSetId) {
-      setActiveTab('warroom');
+      setActiveTab(warRoomV2Default ? 'warroom_v2' : 'warroom');
       void launchRun({ engagementId: payload.metadata.id, testsetId: newSetId });
     } else {
       setActiveTab('bot_brain_scan');
@@ -512,6 +531,7 @@ export default function App() {
 
   const engagementNavItems: Array<{ id: TabId; label: string; icon: React.ReactNode }> = [
     { id: 'warroom', label: 'War Room', icon: <ShieldCheck className="w-3.5 h-3.5" /> },
+    { id: 'warroom_v2', label: 'War Room v2', icon: <Sparkles className="w-3.5 h-3.5 text-amber-300" /> },
     { id: 'fs_fraud', label: 'FS & Fraud', icon: <Calculator className="w-3.5 h-3.5" /> },
     { id: 'bot_brain_scan', label: 'Bot Brain Scan', icon: <FileSearch className="w-3.5 h-3.5" /> },
     { id: 'diagrams', label: 'Diagrams', icon: <GitMerge className="w-3.5 h-3.5" /> },
@@ -861,7 +881,23 @@ export default function App() {
       )}
 
       {/* MAIN WORKSPACE */}
-      {activeTab === 'warroom' ? (
+      {activeTab === 'warroom_v2' ? (
+        <WarRoomV2
+          run={run}
+          liveEvent={liveEvent}
+          isDefaultV2={warRoomV2Default}
+          onToggleDefaultV2={handleToggleDefaultV2}
+          onNavigateTab={(tab) => setActiveTab(tab)}
+          onOpenEvidence={(ref) => {
+            setHighlightedRef(ref);
+            setActiveTab('evidence');
+          }}
+          onPauseRun={handlePauseRun}
+          onResumeRun={handleResumeRun}
+          onStopRun={handleStopRun}
+          onOpenRerunConfirm={() => setRerunConfirmOpen(true)}
+        />
+      ) : activeTab === 'warroom' ? (
         <WarRoom
           run={run}
           liveEvent={liveEvent}

@@ -1,6 +1,6 @@
 import type { BotAssignment, BotRoleId, WorkerRole } from './schemas.js';
 
-export const FORSE_APP_VERSION = 'v1.6.1';
+export const FORSE_APP_VERSION = 'v1.7.0';
 export const FORSE_BASELINE_VERSION = 'v1.1.68';
 export const DEFAULT_GEMINI_MODEL = 'gemini-3.5-flash-lite';
 export const USD_TO_EUR = 0.92;
@@ -14,6 +14,22 @@ export interface AppReleaseChangelogEntry {
 }
 
 export const APP_RELEASE_CHANGELOG: AppReleaseChangelogEntry[] = [
+  {
+    version: 'v1.7.0',
+    date: '2027-01-01',
+    type: 'functionality',
+    summary:
+      'War Room v2 (Selectable Experimental Main Screen): preserves original War Room unchanged while adding War Room v2 built on the clean plate image (/warroom.webp) and WARROOM-OVERLAY-PLACEMENT.md coordinates — 5 perspective left menu boxes, centre big live task & decision stream, right Verdict Spotlight screen, central table communication pulses strictly behind monolith labels with camera-angle FORSE emblem, ONLY real active bots placed on monolith arcs (idle registry bots hidden with count summary), uniform monolith labels (name, role, status, live ECG heartbeat, tokens, findings, tools, hover tooltip, click evidence drawer), persisted Experiment Default toggle, and Cinematic / High-Contrast + Pulses performance toggles.',
+    files_changed: [
+      'public/warroom.webp',
+      'src/components/WarRoomV2.tsx',
+      'src/App.tsx',
+      'shared/registry.ts',
+      'package.json',
+      'README.md',
+      'tests/forse.acceptance.test.ts',
+    ],
+  },
   {
     version: 'v1.6.1',
     date: '2027-01-01',
