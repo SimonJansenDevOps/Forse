@@ -59,6 +59,12 @@ import {
 } from './engine/quantifiedScoring.js';
 import { generateSignOffReportPdf } from './engine/signOffPdf.js';
 import {
+  buildSingleHumanGateState,
+  planSelectiveRerun,
+  type SingleGateItem,
+  type SingleHumanGateState,
+} from './engine/singleHumanGate.js';
+import {
   deriveDisabledRolesForErrorsOnly,
   PersistentRunStore,
 } from './persistence/runStore.js';
@@ -891,6 +897,272 @@ export function createApp(customStorePath?: string, appOptions?: CreateAppOption
     }
     const intervention = orch.applyHumanIntervention(parsed.data);
     res.status(201).json({ ok: true, intervention, state: orch.state });
+  });
+
+  // ==========================================================================
+  // P6 SINGLE HUMAN REVIEW GATE (Unified Approval List + Bulk Apply + Selective Rerun)
+  // ==========================================================================
+
+  app.get('/api/runs/:id/human-gate', (req, res) => {
+    const state = runs.get(req.params.id)?.state ?? runStore.getRun(req.params.id);
+    if (!state) {
+      res.status(404).json({ error: `Run ${req.params.id} not found` });
+      return;
+    }
+    const gate: SingleHumanGateState = state.single_human_gate ?? buildSingleHumanGateState(state);
+    res.json({ ok: true, gate });
+  });
+
+  app.post('/api/runs/:id/human-gate/apply', async (req, res) => {
+    try {
+      const runId = req.params.id;
+      const liveOrch = runs.get(runId);
+      const state = liveOrch?.state ?? runStore.getRun(runId);
+      if (!state) {
+        res.status(404).json({ error: `Run ${runId} not found` });
+        return;
+      }
+
+      const actor = String(req.body?.actor || '').trim();
+      const rawDecisions: Array<{
+        item_id: string;
+        action: 'approve' | 'reject' | 'edit';
+        edited_value?: string;
+        rationale?: string;
+      }> = Array.isArray(req.body?.decisions) ? req.body.decisions : [];
+
+      if (!actor) {
+        res.status(400).json({ error: 'Human actor name is required to apply gate decisions.' });
+        return;
+      }
+
+      for (const d of rawDecisions) {
+        if ((d.action === 'reject' || d.action === 'edit') && !String(d.rationale || '').trim()) {
+          res.status(400).json({
+            error: `Rationale is required when rejecting or editing gate item "${d.item_id}".`,
+            code: 'RATIONALE_REQUIRED',
+          });
+          return;
+        }
+      }
+
+      const gate: SingleHumanGateState = state.single_human_gate
+        ? JSON.parse(JSON.stringify(state.single_human_gate))
+        : buildSingleHumanGateState(state);
+
+      const now = new Date().toISOString();
+      const decById = new Map(rawDecisions.map((d) => [d.item_id, d]));
+
+      const rejectedOrEdited: SingleGateItem[] = [];
+      const approvedSignatures = new Set<string>();
+      let approvedCount = 0;
+
+      for (const item of gate.items) {
+        const d = decById.get(item.id);
+        if (!d) continue;
+        item.decision = d.action === 'approve' ? 'approved' : d.action === 'reject' ? 'rejected' : 'edited';
+        if (d.edited_value !== undefined) item.edited_value = String(d.edited_value);
+        if (d.rationale) item.rationale = String(d.rationale).trim();
+        item.decided_by = actor;
+        item.decided_at = now;
+
+        if (d.action === 'approve') {
+          approvedCount += 1;
+          if (item.category === 'proposal') {
+            const fieldKey = item.id.replace(/^GATE-PROP-/, '');
+            approvedSignatures.add(`proposal|${fieldKey}|${item.provisional_value}`);
+            const prop = (state.leader_field_proposals ?? []).find((p: any) => p.field === fieldKey);
+            if (prop) {
+              prop.status = 'approved';
+              prop.decided_by = actor;
+              prop.decided_at = now;
+            }
+          } else if (item.category === 'typology') {
+            approvedSignatures.add(`typology|${item.provisional_value}`);
+          } else if (item.category === 'cycle') {
+            const presentIds = (state.detected_cycles ?? [])
+              .filter((c) => c.present)
+              .map((c) => c.cycle_id)
+              .sort()
+              .join(',');
+            approvedSignatures.add(`cycle|${presentIds}`);
+          } else if (item.category === 'blocked_finding') {
+            const fid = item.id.replace(/^GATE-BLK-/, '');
+            const f = state.findings.find((x) => x.id === fid);
+            approvedSignatures.add(`blocked|${fid}|${f?.rule_id ?? ''}`);
+          } else if (item.category === 'fraud_or_finding') {
+            const fid = item.id.replace(/^GATE-FND-/, '');
+            const f = state.findings.find((x) => x.id === fid);
+            if (f) {
+              approvedSignatures.add(`finding|${f.rule_id}|${Math.round(f.amount || 0)}|${f.evidence_refs?.[0] ?? ''}`);
+            }
+          }
+        } else {
+          rejectedOrEdited.push(item);
+        }
+      }
+
+      for (const dec of state.decisions) {
+        if (!dec.human_action || dec.human_action.status === 'pending') {
+          dec.human_action = {
+            status: 'approved',
+            owner: actor,
+            notes: 'Approved via Single Human Review Gate',
+            timestamp: now,
+          };
+        }
+      }
+
+      gate.applied_at = now;
+      gate.applied_by = actor;
+
+      // CASE 1: Zero rejects/edits -> NO RERUN NEEDED; seal sign-off if requested or GATE-SIGNOFF approved
+      if (rejectedOrEdited.length === 0) {
+        const signOffItem = gate.items.find((i) => i.id === 'GATE-SIGNOFF');
+        const wantSignOff = Boolean(req.body?.sign_off) || signOffItem?.decision === 'approved';
+        if (wantSignOff) {
+          const so = req.body?.sign_off ?? {};
+          state.human_signoff = {
+            signed: true,
+            auditor_name: String(so.auditor_name || actor),
+            auditor_role: String(so.auditor_role || 'Engagement Reviewer'),
+            decision: (so.decision as any) || 'approved',
+            notes: String(so.notes || 'Approved all items via Single Human Review Gate.'),
+            timestamp: now,
+          };
+          state.status = 'completed';
+          if (signOffItem) {
+            signOffItem.decision = 'approved';
+            signOffItem.provisional_value = `SIGNED by ${state.human_signoff.auditor_name}`;
+          }
+        }
+        gate.last_apply_summary = {
+          approved_count: approvedCount,
+          rejected_or_edited_count: 0,
+          rerun_triggered: false,
+          new_run_id: null,
+          new_version: null,
+          rerun_worker_roles: [],
+          reused_worker_roles: [],
+          tokens_saved: 0,
+          tokens_saved_pct: 0,
+        };
+        state.single_human_gate = gate;
+        runStore.saveRun(state);
+        res.json({ ok: true, rerun_triggered: false, gate, state });
+        return;
+      }
+
+      // CASE 2: 1+ rejected/edited items -> Selective Rerun of ONLY dependent workers as vN+1!
+      const plan = planSelectiveRerun(state, rejectedOrEdited);
+      const projectKey = state.project_key || state.engagement?.testset_id || state.engagement?.name || 'set-4';
+      const store = await getOrLoadEngagement(
+        state.engagement?.id,
+        state.engagement?.testset_id ?? projectKey,
+      );
+
+      const matEdit = rejectedOrEdited.find((i) => i.id === 'GATE-PROP-materiality_overall' && i.edited_value);
+      if (matEdit?.edited_value) {
+        const parsedMat = Number(String(matEdit.edited_value).replace(/[^0-9.]/g, ''));
+        if (Number.isFinite(parsedMat) && parsedMat > 0) {
+          store.brief.materiality = parsedMat;
+        }
+      }
+
+      runSeq += 1;
+      const newRunId = `RUN-${Date.now()}-${String(runSeq).padStart(3, '0')}`;
+      const vInfo = runStore.getNextVersionInfo(projectKey);
+      const effectiveOpts = {
+        ...state.options,
+        mode: (req.body?.rerun_mode as 'live_gemini' | 'recorded_fallback') ?? state.options.mode,
+        disabledWorkerRoles: plan.reusedWorkerRoles,
+      };
+
+      const newOrch = new AuditRunOrchestrator(
+        newRunId,
+        store,
+        effectiveOpts,
+        getVersionedRegistry(),
+        improverManager.getActiveAddenda(),
+        {
+          projectKey,
+          projectVersion: vInfo.version,
+          baselineRunId: state.id,
+          idealSystemVersion: idealSystemManager.getActiveVersionRecord().version,
+          instructionSetVersion: globalPilotLoader.isPilotActive()
+            ? 'v2.0-pilot'
+            : backupManager.getState().active_instruction_version,
+          engagementSetup: runStore.getEngagementSetup(projectKey),
+          onPersist: (st) => runStore.saveRun(st),
+        },
+      );
+      runs.set(newRunId, newOrch);
+      const newState = await newOrch.run();
+
+      const reusedSet = new Set<string>(plan.reusedWorkerRoles);
+      const parentReusedFindings = (state.findings ?? []).filter((f) => reusedSet.has(f.worker_role));
+      const existingKeys = new Set(newState.findings.map((f) => `${f.rule_id}|${f.evidence_refs[0] ?? ''}`));
+      for (const pf of parentReusedFindings) {
+        const k = `${pf.rule_id}|${pf.evidence_refs[0] ?? ''}`;
+        if (!existingKeys.has(k)) {
+          newState.findings.push(pf);
+          if (newState.coordinator_report && !newState.coordinator_report.confirmed_finding_ids.includes(pf.id)) {
+            newState.coordinator_report.confirmed_finding_ids.push(pf.id);
+          }
+        }
+      }
+
+      const actualSaved = Math.max(
+        plan.tokensSaved,
+        Math.max(0, (state.totals?.totalTokens ?? 0) - (newState.totals?.totalTokens ?? 0)),
+      );
+      const actualSavedPct =
+        (state.totals?.totalTokens ?? 0) > 0
+          ? Math.min(95, Math.round((actualSaved / state.totals.totalTokens) * 100))
+          : plan.tokensSavedPct;
+
+      newState.selective_rerun_meta = {
+        parent_run_id: state.id,
+        triggered_by_item_ids: rejectedOrEdited.map((i) => i.id),
+        affected_dependency_tags: plan.affectedDependencyTags,
+        rerun_worker_roles: plan.rerunWorkerRoles,
+        reused_worker_roles: plan.reusedWorkerRoles,
+        tokens_saved: actualSaved,
+        tokens_saved_pct: actualSavedPct,
+      };
+      newState.single_human_gate = buildSingleHumanGateState(newState, {
+        previousApprovedSignatures: approvedSignatures,
+      });
+      runStore.saveRun(newState);
+
+      gate.last_apply_summary = {
+        approved_count: approvedCount,
+        rejected_or_edited_count: rejectedOrEdited.length,
+        rerun_triggered: true,
+        new_run_id: newRunId,
+        new_version: newState.project_version,
+        rerun_worker_roles: plan.rerunWorkerRoles,
+        reused_worker_roles: plan.reusedWorkerRoles,
+        tokens_saved: actualSaved,
+        tokens_saved_pct: actualSavedPct,
+      };
+      state.single_human_gate = gate;
+      runStore.saveRun(state);
+
+      const diff = runStore.getDiffReport(newRunId, state.id);
+      res.status(201).json({
+        ok: true,
+        rerun_triggered: true,
+        new_run_id: newRunId,
+        new_version: newState.project_version,
+        selective_rerun_meta: newState.selective_rerun_meta,
+        diff,
+        gate: newState.single_human_gate,
+        state: newState,
+      });
+    } catch (err) {
+      res.status(500).json({ error: err instanceof Error ? err.message : String(err) });
+    }
   });
 
   // P2.4 COMPETITION GEMINI VERIFICATION EVIDENCE PACK (JSON + PDF, ZERO KEYS, ZERO GROUND TRUTH)

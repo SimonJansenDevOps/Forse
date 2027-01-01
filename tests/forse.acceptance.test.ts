@@ -1411,7 +1411,7 @@ describe('Forse v2 — Comprehensive Acceptance Suite (All 6 Real Sets, Self-Imp
       const pilotRes = await fetch(`${base}/api/pilot-instructions`).then((r) => r.json());
       expect(pilotRes.files_count).toBe(15);
       expect(pilotRes.expected_files_count).toBe(15);
-      expect(pilotRes.app_version).toBe('v1.5.0');
+      expect(pilotRes.app_version).toBe('v1.6.0');
       expect(pilotRes.canary_verification?.blind_canary_status).toBe('PASS');
       expect(pilotRes.canary_verification?.summary).toContain('WORKER_REASONING_CANARY_MARKER_99182');
       expect(pilotRes.pilot_status).toBe('candidate_awaiting_gate_and_approval');
@@ -1438,7 +1438,7 @@ describe('Forse v2 — Comprehensive Acceptance Suite (All 6 Real Sets, Self-Imp
 
       // 4. Registry export has 49 bots (47 + personnel_payroll + reviewer_personnel_payroll), verbatim pilot instruction_text, canReadGroundTruth=false
       const exportRes = await fetch(`${base}/api/registry/export.json`).then((r) => r.json());
-      expect(exportRes.forse_version).toBe('v1.5.0');
+      expect(exportRes.forse_version).toBe('v1.6.0');
       expect(exportRes.total_bots).toBe(49);
       const o2cW = exportRes.bots.find((b: any) => b.role === 'o2c_worker');
       const o2cR = exportRes.bots.find((b: any) => b.role === 'o2c_reviewer');
@@ -1464,7 +1464,7 @@ describe('Forse v2 — Comprehensive Acceptance Suite (All 6 Real Sets, Self-Imp
         if (runState.status === 'awaiting_human_signoff' || runState.status === 'completed') break;
         await new Promise((r) => setTimeout(r, 30));
       }
-      expect(runState.app_version).toBe('v1.5.0');
+      expect(runState.app_version).toBe('v1.6.0');
       expect(runState.materiality_setting_label).toContain('No materiality set — fraud reported without threshold');
       expect(runState.prompt_assembly_log.length).toBe(6);
       const revLog = runState.prompt_assembly_log.find((p: any) => p.role === 'reviewer_process_audit');
@@ -1478,8 +1478,9 @@ describe('Forse v2 — Comprehensive Acceptance Suite (All 6 Real Sets, Self-Imp
 
       // 6. Changelog endpoint returns v1.5.0 + v1.4.2 + v1.4.1 + v1.4.0 + v1.1.68 baseline
       const chg = await fetch(`${base}/api/changelog`).then((r) => r.json());
-      expect(chg.app_version).toBe('v1.5.0');
+      expect(chg.app_version).toBe('v1.6.0');
       expect(chg.baseline_version).toBe('v1.1.68');
+      expect(chg.changelog.some((c: any) => c.version === 'v1.6.0' && c.type === 'functionality')).toBe(true);
       expect(chg.changelog.some((c: any) => c.version === 'v1.5.0' && c.type === 'functionality')).toBe(true);
       expect(chg.changelog.some((c: any) => c.version === 'v1.4.2' && c.type === 'tweak')).toBe(true);
       expect(chg.changelog.some((c: any) => c.version === 'v1.4.0' && c.type === 'functionality')).toBe(true);
@@ -1906,6 +1907,184 @@ describe('Forse v2 — Comprehensive Acceptance Suite (All 6 Real Sets, Self-Imp
       const cappedBody = await cappedRes.json();
       expect(cappedBody.code).toBe('DEMO_RUN_CAP_REACHED');
       expect(cappedBody.reset_policy).toContain('00:00 UTC');
+    } finally {
+      server.close();
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
+
+  it('23. P6 Single Human Review Gate (v1.6.0): Clean approve-all -> sign-off, Reject rationale validation, Reject -> selective dependent rerun with tokens_saved + new-items-only v2 gate, and Pre-Worker Material Override (>10%) interrupt', async () => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'forse-p6-'));
+    const storePath = path.join(tmpDir, 'history.json');
+    const app = createApp(storePath);
+    const server = await new Promise<ReturnType<typeof app.listen>>((resolve) => {
+      const s = app.listen(0, '127.0.0.1', () => resolve(s));
+    });
+    const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+
+    const waitForStatus = async (runId: string, targets: string[]) => {
+      for (let i = 0; i < 120; i++) {
+        const st = await fetch(`${base}/api/runs/${runId}`).then((r) => r.json());
+        if (targets.includes(st.status)) return st;
+        await new Promise((r) => setTimeout(r, 30));
+      }
+      throw new Error(`Run ${runId} timed out waiting for ${targets.join('/')}`);
+    };
+
+    try {
+      // 1. Clean approve-all -> immediate sign-off with zero rerun
+      const r1Start = await fetch(`${base}/api/runs`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          options: {
+            mode: 'recorded_fallback',
+            testsetId: 'set-1',
+            simulateDoubleSplitEscalation: false,
+            injectUncitedFindingTest: false,
+          },
+        }),
+      }).then((r) => r.json());
+      const r1 = await waitForStatus(r1Start.runId, ['awaiting_human_signoff', 'completed']);
+      expect(r1.single_human_gate).toBeTruthy();
+      expect(r1.single_human_gate.items.length).toBeGreaterThan(0);
+
+      const gate1Res = await fetch(`${base}/api/runs/${r1.id}/human-gate`).then((r) => r.json());
+      const approveAllDecisions = gate1Res.gate.items.map((item: any) => ({
+        item_id: item.id,
+        action: 'approve',
+      }));
+      const applyAllRes = await fetch(`${base}/api/runs/${r1.id}/human-gate/apply`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          actor: 'Simon',
+          role: 'Engagement Reviewer',
+          decisions: approveAllDecisions,
+          signoff_comment: 'P6 clean approve-all signoff',
+        }),
+      });
+      expect(applyAllRes.status).toBe(200);
+      const applyAllBody = await applyAllRes.json();
+      expect(applyAllBody.rerun_triggered).toBe(false);
+      expect(applyAllBody.state.human_signoff.signed).toBe(true);
+      expect(applyAllBody.state.human_signoff.auditor_name).toBe('Simon');
+      expect(applyAllBody.state.status).toBe('completed');
+
+      // 2. Bulk select rationale validation + Reject item -> selective dependent rerun (v2) with tokens_saved & new-items-only gate
+      const r2Start = await fetch(`${base}/api/runs`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          options: {
+            mode: 'recorded_fallback',
+            testsetId: 'set-4',
+            simulateDoubleSplitEscalation: false,
+            injectUncitedFindingTest: false,
+          },
+        }),
+      }).then((r) => r.json());
+      const r2 = await waitForStatus(r2Start.runId, ['awaiting_human_signoff', 'completed']);
+      const gate2 = r2.single_human_gate;
+      expect(gate2.items.length).toBeGreaterThan(2);
+
+      // Pick a finding or cycle item to reject
+      const rejectTarget =
+        gate2.items.find((i: any) => i.category === 'fraud_or_finding' || i.category === 'cycle') ||
+        gate2.items[0];
+
+      // 2a. Missing rationale on reject -> HTTP 400
+      const badRejectRes = await fetch(`${base}/api/runs/${r2.id}/human-gate/apply`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          actor: 'Simon',
+          decisions: [{ item_id: rejectTarget.id, action: 'reject', rationale: '' }],
+        }),
+      });
+      expect(badRejectRes.status).toBe(400);
+
+      // 2b. Bulk approve all other items + reject target with rationale -> triggers selective v2 rerun
+      const mixedDecisions = gate2.items.map((item: any) =>
+        item.id === rejectTarget.id
+          ? { item_id: item.id, action: 'reject', rationale: 'Re-verify this specific control path only' }
+          : { item_id: item.id, action: 'approve' },
+      );
+      const applyRejectRes = await fetch(`${base}/api/runs/${r2.id}/human-gate/apply`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          actor: 'Simon',
+          role: 'Engagement Reviewer',
+          decisions: mixedDecisions,
+        }),
+      });
+      expect(applyRejectRes.status).toBe(201);
+      const applyRejectBody = await applyRejectRes.json();
+      expect(applyRejectBody.rerun_triggered).toBe(true);
+      expect(applyRejectBody.new_run_id).toBeTruthy();
+      expect(applyRejectBody.new_version).toBeGreaterThan(r2.project_version || 1);
+      expect(applyRejectBody.selective_rerun_meta.rerun_worker_roles.length).toBeGreaterThan(0);
+      expect(applyRejectBody.selective_rerun_meta.reused_worker_roles.length).toBeGreaterThan(0);
+      expect(applyRejectBody.selective_rerun_meta.tokens_saved).toBeGreaterThan(0);
+      // v2 gate excludes already-approved unchanged items -> strictly fewer items than v1 gate
+      expect(applyRejectBody.state.single_human_gate.items.length).toBeLessThan(gate2.items.length);
+      expect(applyRejectBody.diff).toBeTruthy();
+
+      // 3. Pre-worker Material Override (>10% materiality deviation) interrupts BEFORE workers execute
+      const fd = new FormData();
+      fd.append(
+        'setup',
+        JSON.stringify({
+          company_name: 'Material Override Test BV',
+          fiscal_period: 'FY 2025',
+          materiality_overall: 50000, // 50% deviation vs €100,000 brief materiality (>10% threshold)
+        }),
+      );
+      fd.append(
+        'files',
+        new Blob(
+          ['journal_id,date,account,debit,credit,user\nJE-1,2025-01-10,1100,5000,0,alice\nJE-1,2025-01-10,8000,0,5000,alice\n'],
+          { type: 'text/csv' },
+        ),
+        'journals.csv',
+      );
+      const createEngRes = await fetch(`${base}/api/engagements/create`, { method: 'POST', body: fd });
+      expect(createEngRes.status).toBe(201);
+      const createdEng = await createEngRes.json();
+
+      const r3Start = await fetch(`${base}/api/runs`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          options: {
+            mode: 'recorded_fallback',
+            engagementId: createdEng.metadata.id,
+            simulateDoubleSplitEscalation: false,
+            injectUncitedFindingTest: false,
+          },
+        }),
+      }).then((r) => r.json());
+
+      const r3Paused = await waitForStatus(r3Start.runId, ['awaiting_human_escalation']);
+      expect(r3Paused.status).toBe('awaiting_human_escalation');
+      const overrideDec = r3Paused.decisions.find((d: any) => d.id === 'DEC-MATERIAL-OVERRIDE');
+      expect(overrideDec).toBeTruthy();
+      expect(overrideDec.escalation).toBe('human_required');
+
+      // Resolve escalation -> run resumes and completes
+      const resolveRes = await fetch(`${base}/api/runs/${r3Paused.id}/escalate`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          decided_by: 'Simon',
+          choice: 'Option B: Adopt Team Leader proposed materiality/scope',
+          notes: 'Approved Leader materiality proposal',
+        }),
+      });
+      expect(resolveRes.status).toBe(200);
+      const r3Done = await waitForStatus(r3Paused.id, ['awaiting_human_signoff', 'completed']);
+      expect(['awaiting_human_signoff', 'completed']).toContain(r3Done.status);
     } finally {
       server.close();
       fs.rmSync(tmpDir, { recursive: true, force: true });

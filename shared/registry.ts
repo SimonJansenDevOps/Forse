@@ -1,6 +1,6 @@
 import type { BotAssignment, BotRoleId, WorkerRole } from './schemas.js';
 
-export const FORSE_APP_VERSION = 'v1.5.0';
+export const FORSE_APP_VERSION = 'v1.6.0';
 export const FORSE_BASELINE_VERSION = 'v1.1.68';
 export const DEFAULT_GEMINI_MODEL = 'gemini-3.5-flash-lite';
 export const USD_TO_EUR = 0.92;
@@ -14,6 +14,24 @@ export interface AppReleaseChangelogEntry {
 }
 
 export const APP_RELEASE_CHANGELOG: AppReleaseChangelogEntry[] = [
+  {
+    version: 'v1.6.0',
+    date: '2027-01-01',
+    type: 'functionality',
+    summary:
+      'P6 Single Human Review Gate: runs execute uninterrupted with provisional values & dependency tags, interrupting pre-worker ONLY when Leader + Confirmation detect a material override (typology/cycle/materiality >10%); consolidated end-of-run approval list (proposals, typology, cycles, blocked findings, fraud/findings, sign-off) with bulk select + staged approve/reject/edit + rationale; single Apply action either seals sign-off immediately (all approved) or selectively reruns ONLY rejected+dependent workers as vN+1 while reusing unaffected outputs, reporting exact tokens saved & new-items-only gate.',
+    files_changed: [
+      'shared/schemas.ts',
+      'shared/registry.ts',
+      'server/engine/singleHumanGate.ts',
+      'server/engine/orchestrator.ts',
+      'server/index.ts',
+      'src/components/SingleHumanGatePanel.tsx',
+      'src/components/DecisionsAndDisagreements.tsx',
+      'package.json',
+      'tests/forse.acceptance.test.ts',
+    ],
+  },
   {
     version: 'v1.5.0',
     date: '2027-01-01',

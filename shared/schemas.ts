@@ -1431,6 +1431,18 @@ export const RunStateSchema = z.object({
   detected_cycles: z.array(DetectedCycleItemSchema).default([]),
   cycle_audit_reports: z.array(CycleAuditReportSchema).default([]),
   bot_input_manifests: z.record(z.string(), z.array(z.string())).optional(),
+  single_human_gate: z.any().optional(),
+  selective_rerun_meta: z
+    .object({
+      parent_run_id: z.string(),
+      triggered_by_item_ids: z.array(z.string()),
+      affected_dependency_tags: z.array(z.string()),
+      rerun_worker_roles: z.array(z.string()),
+      reused_worker_roles: z.array(z.string()),
+      tokens_saved: z.number(),
+      tokens_saved_pct: z.number(),
+    })
+    .optional(),
   ideal_system_version: z.string().optional(),
   instruction_set_version: z.string().optional(),
   app_version: z.string().optional(),

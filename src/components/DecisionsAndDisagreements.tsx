@@ -9,6 +9,7 @@ import {
   XCircle,
 } from 'lucide-react';
 import type { RunState } from '@shared/schemas';
+import { SingleHumanGatePanel } from './SingleHumanGatePanel';
 
 interface Props {
   run: RunState | null;
@@ -160,6 +161,9 @@ export const DecisionsAndDisagreements: React.FC<Props> = ({ run, onOpenEvidence
 
   return (
     <div className="space-y-6">
+      {/* P6 SINGLE HUMAN REVIEW GATE (Unified Approval List + Bulk Apply + Selective Rerun) */}
+      {run && <SingleHumanGatePanel run={run} onUpdatedRun={onUpdatedRun} />}
+
       {/* ACTIONABLE ENGAGEMENT DECISIONS */}
       <div className="rounded-2xl border border-slate-800 bg-slate-900/65 p-4 space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-800 pb-3">

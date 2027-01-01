@@ -62,6 +62,10 @@ import {
   buildLeaderOptionalFieldProposals,
   determineSterreveldTypology,
 } from './sterreveldTypology.js';
+import {
+  buildSingleHumanGateState,
+  evaluatePreWorkerMaterialOverride,
+} from './singleHumanGate.js';
 
 const MAX_REWORK_LOOPS = 2;
 
@@ -1118,6 +1122,66 @@ export class AuditRunOrchestrator {
         timestamp: new Date().toISOString(),
       };
       this.state.decisions.push(fieldsDecision);
+    }
+
+    // P6 Pre-Worker Material Override Check:
+    // Interrupt BEFORE workers ONLY when BOTH Leader & Confirmation detect a material override (>10% materiality deviation vs human initial)
+    const leaderMatProposal = proposals.find((p) => p.field === 'materiality_overall');
+    const leaderProposedMatNum = Number(leaderMatProposal?.proposed_value ?? this.store.brief.materiality);
+    const matOverride = evaluatePreWorkerMaterialOverride({
+      humanInitialMateriality: this.engagementSetup?.materiality_overall,
+      leaderProposedMateriality: Number.isFinite(leaderProposedMatNum) && leaderProposedMatNum > 0
+        ? leaderProposedMatNum
+        : this.store.brief.materiality,
+      humanInitialIndustry: this.engagementSetup?.industry,
+      leaderTypologyLabel: typology.typology_label,
+    });
+    if (matOverride.shouldInterrupt && matOverride.reason) {
+      const overrideDec: Decision = {
+        id: 'DEC-MATERIAL-OVERRIDE',
+        topic: `Pre-Worker Material Override Interrupt (${matOverride.triggerType?.toUpperCase() ?? 'MATERIALITY'} >10% Deviation)`,
+        round: 2,
+        missing_info_context: matOverride.reason,
+        leader_decision: `Propose material override (${matOverride.deviationPct}% deviation vs human initial).`,
+        alternatives: [
+          {
+            option: 'Option A: Keep human initial materiality/scope',
+            pros: 'Preserves human-entered engagement threshold.',
+            cons: 'May diverge from Leader benchmark.',
+            selected: false,
+          },
+          {
+            option: 'Option B: Adopt Team Leader proposed materiality/scope',
+            pros: 'Aligns with TB benchmark.',
+            cons: 'Differs >10% from human initial value.',
+            selected: true,
+          },
+        ],
+        rationale: matOverride.reason,
+        confirmation_verdict: 'disagree',
+        confirmation_reasons: `Confirmation Bot triggers pre-worker material override interrupt (${matOverride.deviationPct}% > 10%). Workers halted until human rules.`,
+        escalation: 'human_required',
+        timestamp: new Date().toISOString(),
+      };
+      this.state.decisions.push(overrideDec);
+      this.state.status = 'awaiting_human_escalation';
+      this.addMessage({
+        from_bot: 'confirmation_bot',
+        to_bot: 'Human Reviewer',
+        layer: 'layer_2_confirmation',
+        kind: 'escalation',
+        headline: `PRE-WORKER MATERIAL OVERRIDE INTERRUPT (${overrideDec.id})`,
+        body: matOverride.reason,
+      });
+      const waitForOverride = new Promise<void>((resolve) => {
+        this.pendingEscalation = {
+          decisionId: overrideDec.id,
+          resolve: () => resolve(),
+        };
+      });
+      this.emit('escalation_required', { decision: overrideDec });
+      this.emit('state_update', this.state);
+      await waitForOverride;
     }
 
     // Emit Leader Cycle Scope Decision (DEC-CYCLES) + Confirmation Bot Agreement on Cycle List
@@ -2293,7 +2357,8 @@ export class AuditRunOrchestrator {
       );
     }
 
-    this.setBotStatus('final_reviewer', 'done', `Verdict: ${assessment.overall_verdict} — Ready for Human Gate`);
+    this.state.single_human_gate = buildSingleHumanGateState(this.state);
+    this.setBotStatus('final_reviewer', 'done', `Verdict: ${assessment.overall_verdict} — Ready for Single Human Gate`);
 
     this.addMessage({
       from_bot: 'final_reviewer',
