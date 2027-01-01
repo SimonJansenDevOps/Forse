@@ -1,6 +1,6 @@
 import type { BotAssignment, BotRoleId, WorkerRole } from './schemas.js';
 
-export const FORSE_APP_VERSION = 'v1.4.2';
+export const FORSE_APP_VERSION = 'v1.5.0';
 export const FORSE_BASELINE_VERSION = 'v1.1.68';
 export const DEFAULT_GEMINI_MODEL = 'gemini-3.5-flash-lite';
 export const USD_TO_EUR = 0.92;
@@ -14,6 +14,24 @@ export interface AppReleaseChangelogEntry {
 }
 
 export const APP_RELEASE_CHANGELOG: AppReleaseChangelogEntry[] = [
+  {
+    version: 'v1.5.0',
+    date: '2027-01-01',
+    type: 'functionality',
+    summary:
+      'P5 Public Production Hardening & Demo Lock: fully decoupled groundTruth (production imports none; verified boot without file), enforced server-side demo_run_cap=5/day (UTC reset, HTTP 429), added public demo-lock admin middleware (x-forse-admin-token / read-only 403), strict same-origin CORS + CSP + security headers + sliding-window API rate limit, hardened Multer upload MIME/size/count limits (25MB/25 files), localhost 127.0.0.1 bind behind Caddy, stripped testSets leak from /api/health, added Clean+Fraud public demo seed script, and added AGENTS.md governance.',
+    files_changed: [
+      'server/index.ts',
+      'server/engine/groundTruthLoader.ts',
+      'server/scripts/seedPublicDemo.ts',
+      'AGENTS.md',
+      '.env.example',
+      '.gitignore',
+      'shared/registry.ts',
+      'package.json',
+      'tests/forse.acceptance.test.ts',
+    ],
+  },
   {
     version: 'v1.4.2',
     date: '2027-01-01',

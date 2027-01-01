@@ -3,6 +3,7 @@ import AdmZip from 'adm-zip';
 import cors from 'cors';
 import express from 'express';
 import multer from 'multer';
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -66,9 +67,29 @@ import { GoogleGenAI } from '@google/genai';
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
+const ALLOWED_UPLOAD_EXTS = new Set([
+  '.csv',
+  '.xlsx',
+  '.xls',
+  '.pdf',
+  '.txt',
+  '.md',
+  '.eml',
+  '.json',
+  '.zip',
+]);
+
 const upload = multer({
   storage: multer.memoryStorage(),
-  limits: { fileSize: 50 * 1024 * 1024, files: 40 },
+  limits: { fileSize: 25 * 1024 * 1024, files: 25 },
+  fileFilter: (_req, file, cb) => {
+    const ext = path.extname(file.originalname || '').toLowerCase();
+    if (!ALLOWED_UPLOAD_EXTS.has(ext)) {
+      cb(new Error(`Disallowed upload file type "${ext || 'unknown'}". Allowed: ${Array.from(ALLOWED_UPLOAD_EXTS).join(', ')}`));
+      return;
+    }
+    cb(null, true);
+  },
 });
 
 const FORBIDDEN_GT_REGEX = /(?:ground[-_ ]?truth|expected[-_ ]?(?:answer|result|output|sheet)?|answer[-_ ]?key)/i;
@@ -185,10 +206,157 @@ function resolveDefaultModel(): string {
   return envModel;
 }
 
-export function createApp(customStorePath?: string) {
+export interface CreateAppOptions {
+  publicDemoMode?: boolean;
+  adminToken?: string;
+  demoRunCap?: number;
+  allowedOrigins?: string[];
+  enableRateLimit?: boolean;
+}
+
+function timingSafeTokenEqual(a: string, b: string): boolean {
+  if (!a || !b) return false;
+  const bufA = Buffer.from(a, 'utf-8');
+  const bufB = Buffer.from(b, 'utf-8');
+  if (bufA.length !== bufB.length) return false;
+  return crypto.timingSafeEqual(bufA, bufB);
+}
+
+export function createApp(customStorePath?: string, appOptions?: CreateAppOptions) {
   const app = express();
-  app.use(cors());
+  app.set('trust proxy', 1);
+
+  const publicDemoMode =
+    appOptions?.publicDemoMode ?? String(process.env.FORSE_PUBLIC_DEMO_MODE || '').toLowerCase() === 'true';
+  const adminToken = (appOptions?.adminToken ?? process.env.FORSE_ADMIN_TOKEN ?? '').trim();
+  const allowedOrigins = new Set(
+    (
+      appOptions?.allowedOrigins ??
+      (process.env.FORSE_ALLOWED_ORIGINS
+        ? process.env.FORSE_ALLOWED_ORIGINS.split(',').map((s) => s.trim()).filter(Boolean)
+        : [
+            'https://forse.volundstudio.com',
+            'http://localhost:3001',
+            'http://127.0.0.1:3001',
+            'http://localhost:5173',
+            'http://127.0.0.1:5173',
+          ])
+    ),
+  );
+
+  // Strict same-origin / allowlisted CORS
+  app.use(
+    cors({
+      origin: (origin, callback) => {
+        if (!origin) {
+          callback(null, true);
+          return;
+        }
+        if (allowedOrigins.has(origin)) {
+          callback(null, true);
+          return;
+        }
+        callback(null, false);
+      },
+      credentials: false,
+    }),
+  );
+
+  // Security headers + strict CSP
+  app.use((req, res, next) => {
+    res.setHeader(
+      'Content-Security-Policy',
+      "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'",
+    );
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('X-Frame-Options', 'DENY');
+    res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+    res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
+    if (req.secure || req.headers['x-forwarded-proto'] === 'https') {
+      res.setHeader('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
+    }
+    next();
+  });
+
+  // Sliding-window API rate limiter (enabled in production; optional in Vitest)
+  const enableRateLimit =
+    appOptions?.enableRateLimit ?? (process.env.VITEST !== 'true' || process.env.FORSE_ENABLE_RATE_LIMIT === 'true');
+  const ipBuckets = new Map<string, number[]>();
+  if (enableRateLimit) {
+    app.use('/api', (req, res, next) => {
+      const ip = String(req.ip || req.socket.remoteAddress || 'local');
+      const now = Date.now();
+      const windowMs = 60_000;
+      const limit = req.method === 'GET' ? 180 : 40;
+      const hits = (ipBuckets.get(ip) ?? []).filter((t) => now - t < windowMs);
+      if (hits.length >= limit) {
+        res.setHeader('Retry-After', '60');
+        res.status(429).json({
+          error: 'Rate limit exceeded. Please wait before sending more requests.',
+          code: 'API_RATE_LIMITED',
+        });
+        return;
+      }
+      hits.push(now);
+      ipBuckets.set(ip, hits);
+      next();
+    });
+  }
+
   app.use(express.json({ limit: '4mb' }));
+
+  const hasValidAdminToken = (req: express.Request): boolean => {
+    if (!adminToken) return false;
+    const supplied = String(req.headers['x-forse-admin-token'] || '').trim();
+    return timingSafeTokenEqual(supplied, adminToken);
+  };
+
+  // Demo-lock middleware: protects admin/settings/vault/improver/corpus/reset writes in public demo mode
+  const ADMIN_PROTECTED_PREFIXES = [
+    '/api/settings',
+    '/api/providers',
+    '/api/improver',
+    '/api/admin',
+    '/api/ideal-system',
+    '/api/pilot-instructions/activate',
+    '/api/instructions/upload',
+  ];
+  app.use((req, res, next) => {
+    if (!publicDemoMode && !adminToken) {
+      next();
+      return;
+    }
+    if (req.method === 'GET' || req.method === 'HEAD' || req.method === 'OPTIONS') {
+      next();
+      return;
+    }
+    const isProtected = ADMIN_PROTECTED_PREFIXES.some((p) => req.path === p || req.path.startsWith(`${p}/`));
+    if (isProtected && !hasValidAdminToken(req)) {
+      res.status(403).json({
+        error: 'Admin write action blocked in public demo mode (read-only). Provide a valid x-forse-admin-token header.',
+        code: 'DEMO_READ_ONLY',
+      });
+      return;
+    }
+    next();
+  });
+
+  // Daily UTC live-run cap counter (default 5/day, resets at 00:00 UTC)
+  let demoRunCounter = { dateUtc: new Date().toISOString().slice(0, 10), count: 0 };
+  const getTodayUtc = () => new Date().toISOString().slice(0, 10);
+  const refreshDemoRunCounter = () => {
+    const today = getTodayUtc();
+    if (demoRunCounter.dateUtc !== today) {
+      demoRunCounter = { dateUtc: today, count: 0 };
+    }
+    return demoRunCounter;
+  };
+  const resolveDemoRunCap = (): number => {
+    if (typeof appOptions?.demoRunCap === 'number') return appOptions.demoRunCap;
+    const envCap = Number(process.env.FORSE_DEMO_RUN_CAP);
+    if (Number.isFinite(envCap) && envCap > 0) return envCap;
+    return runStore.getAppSettings().demo_run_cap ?? 5;
+  };
 
   const runs = new Map<string, AuditRunOrchestrator>();
   const engagements = new Map<string, EngagementEvidenceStore>();
@@ -265,14 +433,19 @@ export function createApp(customStorePath?: string) {
   app.get('/api/health', (_req, res) => {
     const providerStatus = globalProviderVault.getStatus();
     const hasKey = providerStatus.has_usable_key;
+    const counter = refreshDemoRunCounter();
+    const cap = resolveDemoRunCap();
     res.json({
       status: 'ok',
-      app: 'Forse — The AI Audit Team That Checks Itself',
+      app: 'Forse — Assurance, re-assured',
+      app_version: FORSE_APP_VERSION,
+      demo_mode: publicDemoMode,
+      demo_run_cap: cap,
+      demo_runs_used_today: counter.count,
+      demo_run_reset_policy: 'Resets daily at 00:00 UTC',
       hasServerGeminiKey: hasKey,
       geminiKeySource: hasKey ? 'server_env_vault_proxy' : 'none',
       defaultModel: resolveDefaultModel(),
-      providerStatus,
-      testSets: getAllRegisteredSets(),
     });
   });
 
@@ -567,6 +740,24 @@ export function createApp(customStorePath?: string) {
 
     try {
       const opts = parsed.data.options;
+
+      // Enforce server-side demo_run_cap on live Gemini runs (daily UTC reset, HTTP 429)
+      if (opts.mode === 'live_gemini' && !hasValidAdminToken(req)) {
+        const cap = resolveDemoRunCap();
+        const counter = refreshDemoRunCounter();
+        if (cap > 0 && counter.count >= cap) {
+          res.status(429).json({
+            error: `Demo live run cap reached (${counter.count}/${cap} live runs today). Resets daily at 00:00 UTC.`,
+            code: 'DEMO_RUN_CAP_REACHED',
+            cap,
+            used: counter.count,
+            reset_policy: 'Resets daily at 00:00 UTC',
+          });
+          return;
+        }
+        counter.count += 1;
+      }
+
       const store = await getOrLoadEngagement(
         opts.engagementId ?? (opts.testsetId ? undefined : activeEngagementId ?? undefined),
         opts.testsetId,
@@ -1953,6 +2144,19 @@ export function createApp(customStorePath?: string) {
     }
   });
 
+  // Clean JSON error handler for Multer upload MIME/size/count rejections (HTTP 400, never 500 stack)
+  app.use((err: unknown, _req: express.Request, res: express.Response, next: express.NextFunction) => {
+    if (err instanceof multer.MulterError) {
+      res.status(400).json({ error: `Upload rejected: ${err.message} (max 25 MB/file, 25 files/request).`, code: err.code });
+      return;
+    }
+    if (err instanceof Error && err.message.startsWith('Disallowed upload file type')) {
+      res.status(400).json({ error: err.message, code: 'DISALLOWED_UPLOAD_MIME' });
+      return;
+    }
+    next(err);
+  });
+
   // Serve built Vite client in production
   const clientDistDir = path.resolve(__dirname, '..', 'dist', 'client');
   if (fs.existsSync(clientDistDir)) {
@@ -1971,9 +2175,10 @@ const isDirectRun =
 
 if (isDirectRun) {
   const port = Number(process.env.PORT || 3001);
+  const host = process.env.HOST || '127.0.0.1';
   const app = createApp();
-  app.listen(port, () => {
-    console.log(`[FORSE] API & Audit Orchestrator listening on http://localhost:${port}`);
+  app.listen(port, host, () => {
+    console.log(`[FORSE] API & Audit Orchestrator listening on http://${host}:${port}`);
     console.log(
       `[FORSE] GEMINI_API_KEY configured on server env: ${Boolean(process.env.GEMINI_API_KEY?.trim())}`,
     );

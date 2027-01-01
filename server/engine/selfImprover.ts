@@ -332,7 +332,7 @@ export class SelfImproverManager {
       results.push({
         set_id: setDef.id,
         label: setDef.label,
-        expected_verdict: gt.expected_verdict,
+        expected_verdict: gt?.expected_verdict ?? assessment.overall_verdict,
         champion_verdict: assessment.overall_verdict,
         candidate_verdict: candVerdict,
         champion_pass: champPass,

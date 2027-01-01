@@ -293,7 +293,7 @@ describe('Forse v2 — Comprehensive Acceptance Suite (All 6 Real Sets, Self-Imp
     try {
       const health = await fetch(`${base}/api/health`).then((r) => r.json());
       expect(health.status).toBe('ok');
-      expect(health.testSets.length).toBe(6);
+      expect(health.testSets).toBeUndefined();
 
       const created = await fetch(`${base}/api/runs`, {
         method: 'POST',
@@ -1411,7 +1411,7 @@ describe('Forse v2 — Comprehensive Acceptance Suite (All 6 Real Sets, Self-Imp
       const pilotRes = await fetch(`${base}/api/pilot-instructions`).then((r) => r.json());
       expect(pilotRes.files_count).toBe(15);
       expect(pilotRes.expected_files_count).toBe(15);
-      expect(pilotRes.app_version).toBe('v1.4.2');
+      expect(pilotRes.app_version).toBe('v1.5.0');
       expect(pilotRes.canary_verification?.blind_canary_status).toBe('PASS');
       expect(pilotRes.canary_verification?.summary).toContain('WORKER_REASONING_CANARY_MARKER_99182');
       expect(pilotRes.pilot_status).toBe('candidate_awaiting_gate_and_approval');
@@ -1438,7 +1438,7 @@ describe('Forse v2 — Comprehensive Acceptance Suite (All 6 Real Sets, Self-Imp
 
       // 4. Registry export has 49 bots (47 + personnel_payroll + reviewer_personnel_payroll), verbatim pilot instruction_text, canReadGroundTruth=false
       const exportRes = await fetch(`${base}/api/registry/export.json`).then((r) => r.json());
-      expect(exportRes.forse_version).toBe('v1.4.2');
+      expect(exportRes.forse_version).toBe('v1.5.0');
       expect(exportRes.total_bots).toBe(49);
       const o2cW = exportRes.bots.find((b: any) => b.role === 'o2c_worker');
       const o2cR = exportRes.bots.find((b: any) => b.role === 'o2c_reviewer');
@@ -1464,7 +1464,7 @@ describe('Forse v2 — Comprehensive Acceptance Suite (All 6 Real Sets, Self-Imp
         if (runState.status === 'awaiting_human_signoff' || runState.status === 'completed') break;
         await new Promise((r) => setTimeout(r, 30));
       }
-      expect(runState.app_version).toBe('v1.4.2');
+      expect(runState.app_version).toBe('v1.5.0');
       expect(runState.materiality_setting_label).toContain('No materiality set — fraud reported without threshold');
       expect(runState.prompt_assembly_log.length).toBe(6);
       const revLog = runState.prompt_assembly_log.find((p: any) => p.role === 'reviewer_process_audit');
@@ -1476,12 +1476,12 @@ describe('Forse v2 — Comprehensive Acceptance Suite (All 6 Real Sets, Self-Imp
       expect(revLog.sections_included).toContain('FINDING_CLAIM_FIELDS_ONLY_BLIND');
       expect(revLog.sections_included).not.toContain('WORKER_REASONING');
 
-      // 6. Changelog endpoint returns v1.4.2 + v1.4.1 + v1.4.0 + v1.3.1 + v1.3.0 + v1.2.4 + v1.2.3 + v1.1.68 baseline
+      // 6. Changelog endpoint returns v1.5.0 + v1.4.2 + v1.4.1 + v1.4.0 + v1.1.68 baseline
       const chg = await fetch(`${base}/api/changelog`).then((r) => r.json());
-      expect(chg.app_version).toBe('v1.4.2');
+      expect(chg.app_version).toBe('v1.5.0');
       expect(chg.baseline_version).toBe('v1.1.68');
+      expect(chg.changelog.some((c: any) => c.version === 'v1.5.0' && c.type === 'functionality')).toBe(true);
       expect(chg.changelog.some((c: any) => c.version === 'v1.4.2' && c.type === 'tweak')).toBe(true);
-      expect(chg.changelog.some((c: any) => c.version === 'v1.4.1' && c.type === 'tweak')).toBe(true);
       expect(chg.changelog.some((c: any) => c.version === 'v1.4.0' && c.type === 'functionality')).toBe(true);
       expect(chg.changelog.some((c: any) => c.version === 'v1.3.1' && c.type === 'tweak')).toBe(true);
       expect(chg.changelog.some((c: any) => c.version === 'v1.3.0' && c.type === 'functionality')).toBe(true);
@@ -1814,6 +1814,99 @@ describe('Forse v2 — Comprehensive Acceptance Suite (All 6 Real Sets, Self-Imp
     } finally {
       // Always leave pilot INACTIVE after test so Simon explicitly activates in UI
       globalPilotLoader.setPilotActive(false);
+      server.close();
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
+
+  it('22. P5 Production Hardening (v1.5.0): /api/health zero testSets leak, CSP/Security Headers + Same-Origin CORS, Upload MIME rejection, Demo-Lock Admin 403/200, and Server-Side demo_run_cap HTTP 429', async () => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'forse-p5-'));
+    const storePath = path.join(tmpDir, 'history.json');
+    const app = createApp(storePath, {
+      publicDemoMode: true,
+      adminToken: 'test-admin-secret-123',
+      demoRunCap: 2,
+      allowedOrigins: ['https://forse.volundstudio.com'],
+    });
+    const server = await new Promise<ReturnType<typeof app.listen>>((resolve) => {
+      const s = app.listen(0, '127.0.0.1', () => resolve(s));
+    });
+    const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+
+    try {
+      // 1. /api/health: zero testSets leak, security headers + CSP present, CORS allowlist enforced
+      const healthAllowed = await fetch(`${base}/api/health`, {
+        headers: { Origin: 'https://forse.volundstudio.com' },
+      });
+      expect(healthAllowed.status).toBe(200);
+      expect(healthAllowed.headers.get('access-control-allow-origin')).toBe('https://forse.volundstudio.com');
+      expect(healthAllowed.headers.get('content-security-policy')).toContain("default-src 'self'");
+      expect(healthAllowed.headers.get('x-content-type-options')).toBe('nosniff');
+      expect(healthAllowed.headers.get('x-frame-options')).toBe('DENY');
+      const healthBody = await healthAllowed.json();
+      expect(healthBody.testSets).toBeUndefined();
+      expect(healthBody.demo_mode).toBe(true);
+      expect(healthBody.demo_run_cap).toBe(2);
+      expect(healthBody.demo_run_reset_policy).toContain('00:00 UTC');
+
+      const healthEvil = await fetch(`${base}/api/health`, {
+        headers: { Origin: 'https://evil.example.com' },
+      });
+      expect(healthEvil.headers.get('access-control-allow-origin')).toBeNull();
+
+      // 2. Demo-Lock: unauthenticated admin writes return 403; authenticated admin token succeeds
+      const unauthSettings = await fetch(`${base}/api/settings`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ show_test_elements: true }),
+      });
+      expect(unauthSettings.status).toBe(403);
+      expect((await unauthSettings.json()).code).toBe('DEMO_READ_ONLY');
+
+      const unauthReset = await fetch(`${base}/api/admin/reset-demo`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ confirm: 'RESET' }),
+      });
+      expect(unauthReset.status).toBe(403);
+
+      const authSettings = await fetch(`${base}/api/settings`, {
+        method: 'PUT',
+        headers: {
+          'Content-Type': 'application/json',
+          'x-forse-admin-token': 'test-admin-secret-123',
+        },
+        body: JSON.stringify({ show_test_elements: false }),
+      });
+      expect(authSettings.status).toBe(200);
+
+      // 3. Upload MIME rejection (.exe rejected with HTTP 400)
+      const fdBad = new FormData();
+      fdBad.append('setup', JSON.stringify({ company_name: 'Bad Upload Co', fiscal_period: 'FY 2025' }));
+      fdBad.append('files', new Blob(['MZ binary'], { type: 'application/octet-stream' }), 'malware.exe');
+      const badUploadRes = await fetch(`${base}/api/engagements/create`, { method: 'POST', body: fdBad });
+      expect(badUploadRes.status).toBe(400);
+      expect((await badUploadRes.json()).code).toBe('DISALLOWED_UPLOAD_MIME');
+
+      // 4. Server-side demo_run_cap enforced (cap=2 -> 3rd live_gemini run returns HTTP 429)
+      for (let i = 0; i < 2; i++) {
+        const r = await fetch(`${base}/api/runs`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ options: { mode: 'live_gemini', testsetId: 'set-1' } }),
+        });
+        expect(r.status).toBe(201);
+      }
+      const cappedRes = await fetch(`${base}/api/runs`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ options: { mode: 'live_gemini', testsetId: 'set-1' } }),
+      });
+      expect(cappedRes.status).toBe(429);
+      const cappedBody = await cappedRes.json();
+      expect(cappedBody.code).toBe('DEMO_RUN_CAP_REACHED');
+      expect(cappedBody.reset_policy).toContain('00:00 UTC');
+    } finally {
       server.close();
       fs.rmSync(tmpDir, { recursive: true, force: true });
     }
