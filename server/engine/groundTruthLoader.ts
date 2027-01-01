@@ -16,6 +16,8 @@ export interface TestSetGroundTruth {
   testset_id: string;
   expected_verdict: ControlAssessment['overall_verdict'];
   expected_findings: PlantedErrorSpec[];
+  forbidden_material_rules: string[];
+  notes?: string;
 }
 
 export const VALID_SECONDARY_RULE_IDS = new Set<string>([
