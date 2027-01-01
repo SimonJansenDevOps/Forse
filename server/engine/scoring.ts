@@ -9,7 +9,7 @@ import type {
 import {
   TEST_SET_GROUND_TRUTHS,
   VALID_SECONDARY_RULE_IDS,
-} from '../data/groundTruth.js';
+} from './groundTruthLoader.js';
 import type { EngagementEvidenceStore } from '../ingestion/evidenceStore.js';
 import { assessControlsOverall, rederiveFindingIndependently } from './rules.js';
 

@@ -1,5 +1,5 @@
 import type { BatchItem, BatchRun, BotAssignment, RunState, WorkerRole } from '../../shared/schemas.js';
-import { TEST_SET_GROUND_TRUTHS } from '../data/groundTruth.js';
+import { TEST_SET_GROUND_TRUTHS } from './groundTruthLoader.js';
 import { TEST_SET_DEFINITIONS, loadTestSetById } from '../ingestion/parser.js';
 import {
   deriveDisabledRolesForErrorsOnly,

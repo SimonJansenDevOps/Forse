@@ -6,7 +6,7 @@ import type {
   RegressionSetResult,
   RunState,
 } from '../../shared/schemas.js';
-import { TEST_SET_GROUND_TRUTHS } from '../data/groundTruth.js';
+import { TEST_SET_GROUND_TRUTHS } from './groundTruthLoader.js';
 import { loadTestSetById, TEST_SET_DEFINITIONS } from '../ingestion/parser.js';
 import {
   BOT_INSTRUCTION_FILE_MAP,

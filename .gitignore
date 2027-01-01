@@ -11,7 +11,9 @@ coverage/
 !.env.example
 
 # Runtime persistence, provider key vault, run history & verification packs
-data/
+/data/
+server/data/groundTruth.ts
+server/data/groundTruth.js
 bot-instructions/.backups/
 
 # Private test corpora, ground truth, expected sheets & archives
