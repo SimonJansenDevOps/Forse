@@ -28,4 +28,7 @@ landing-assets/
 *ground-truth*
 *EXPECTED*
 *expected-answer*
+FORSE-TEST-SET-GROUND-TRUTH.md
+BOT-INSTRUCTIONS.json
+BOT-INSTRUCTIONS.md
 ANTIGRAVITY-PROMPT-*.md
