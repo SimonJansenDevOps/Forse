@@ -4,7 +4,7 @@
 
 - **Live Application:** [https://forse.volundstudio.com](https://forse.volundstudio.com)
 - **Public Repository:** [https://github.com/SimonJansenDevOps/Forse](https://github.com/SimonJansenDevOps/Forse)
-- **Current Release:** `v1.4.2`
+- **Current Release:** `v1.5.0`
 
 ---
 
@@ -32,6 +32,7 @@ Forse is a multi-bot assurance and internal-control verification platform built 
 
 - **Built with Google Antigravity:** Forse was designed, engineered, and iteratively verified with [Google Antigravity](https://antigravity.google/), using Antigravity's agentic coding, browser verification, and automated testing workflows.
 - **Synthetic Data Only:** All example engagements (including *Noordwind Trading BV*) are **100% synthetic test data**. No real client financial statements, personal IBANs, or confidential audit records are included in this repository.
+- **Publicly Intended Instructions:** The `instructions-pilot/` (Layer 1 Core Guardrails `G1–G11`, Layer 2 Cycle Benchmarks, Layer 3 Pilot Bots) and `bot-instructions/` (24 versioned per-role instruction files) directories are **intentionally public** as Forse's transparent, auditable assurance methodology.
 - **Blind Testing & Ground Truth Isolation:** Private evaluation scenarios and ground-truth/expected answer sheets are **excluded from this public repository** and are never accessible to audit bots at runtime (`canReadGroundTruth = false`).
 - **Human Sign-Off & Governance:** Forse is an assurance decision-support tool. Every formal engagement report requires explicit human review and sign-off; no automated credential or statutory auditor (RA) title is claimed.
 
