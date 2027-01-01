@@ -1,6 +1,6 @@
 import type { BotAssignment, BotRoleId, WorkerRole } from './schemas.js';
 
-export const FORSE_APP_VERSION = 'v1.8.1';
+export const FORSE_APP_VERSION = 'v1.8.2';
 export const FORSE_BASELINE_VERSION = 'v1.1.68';
 export const DEFAULT_GEMINI_MODEL = 'gemini-3.5-flash-lite';
 export const USD_TO_EUR = 0.92;
@@ -14,6 +14,20 @@ export interface AppReleaseChangelogEntry {
 }
 
 export const APP_RELEASE_CHANGELOG: AppReleaseChangelogEntry[] = [
+  {
+    version: 'v1.8.2',
+    date: '2027-01-01',
+    type: 'tweak',
+    summary:
+      'War Room v2 above-fold footer overlay fix: pinned bottom utility bar strictly above the 1438x789 viewport fold (`fixed bottom-1.5`) and fitted the 16:9 aspect-locked pavilion stage cleanly within `calc(100vh - 184px)` so zero controls ever clip below the fold even when top navigation wraps.',
+    files_changed: [
+      'src/components/WarRoomV2.tsx',
+      'shared/registry.ts',
+      'package.json',
+      'README.md',
+      'tests/forse.acceptance.test.ts',
+    ],
+  },
   {
     version: 'v1.8.1',
     date: '2027-01-01',

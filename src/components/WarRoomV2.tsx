@@ -647,7 +647,7 @@ export const WarRoomV2: React.FC<WarRoomV2Props> = ({
           DESKTOP EXACT 16:9 ASPECT-LOCKED PAVILION STAGE
           No stretch, no zoom distortion — fits 100% inside 1438x789 above fold!
          ===================================================================== */}
-      <div className="hidden md:flex flex-col items-center justify-center w-full h-[calc(100vh-146px)] min-h-[520px] bg-[#020612] overflow-hidden">
+      <div className="hidden md:flex flex-col items-center justify-center w-full h-[calc(100vh-184px)] max-h-[calc(100vh-184px)] min-h-[420px] bg-[#020612] overflow-hidden">
         {/* Aspect-locked 16:9 stage wrapper */}
         <div className="relative flex-1 w-full flex items-center justify-center overflow-hidden min-h-0">
           <div
@@ -1453,10 +1453,10 @@ export const WarRoomV2: React.FC<WarRoomV2Props> = ({
               </div>
             )}
             {/* ===============================================================
-                OVERLAY BOTTOM UTILITY BAR (strictly inside stage above 789px fold!)
+                OVERLAY BOTTOM UTILITY BAR (fixed above fold on every desktop viewport!)
                =============================================================== */}
             <footer
-              className="absolute left-2 right-2 bottom-1.5 z-30 rounded-xl border border-amber-400/35 bg-[#040a1a]/94 backdrop-blur-md px-2.5 py-1 flex flex-wrap items-center justify-between gap-2 text-[10px]"
+              className="fixed left-3 right-3 bottom-1.5 z-40 rounded-xl border border-amber-400/35 bg-[#040a1a]/95 backdrop-blur-md px-2.5 py-1 flex flex-wrap items-center justify-between gap-2 text-[10px] shadow-[0_6px_24px_rgba(0,0,0,0.85)]"
             >
               <div className="flex flex-wrap items-center gap-1.5">
                 <button
