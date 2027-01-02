@@ -1,6 +1,6 @@
 import type { BotAssignment, BotRoleId, WorkerRole } from './schemas.js';
 
-export const FORSE_APP_VERSION = 'v1.10.0';
+export const FORSE_APP_VERSION = 'v1.11.0';
 export const FORSE_BASELINE_VERSION = 'v1.1.68';
 export const DEFAULT_GEMINI_MODEL = 'gemini-3.5-flash-lite';
 export const USD_TO_EUR = 0.92;
@@ -14,6 +14,31 @@ export interface AppReleaseChangelogEntry {
 }
 
 export const APP_RELEASE_CHANGELOG: AppReleaseChangelogEntry[] = [
+  {
+    version: 'v1.11.0',
+    date: '2027-01-02',
+    type: 'functionality',
+    summary:
+      'Root-Cause A–J Procedural Fixes, Typed 7-Field Exposures, Single Derived Verdict/Counts & Self-Improver Failure Determination Engine: separated exposures strictly into 7 non-summable typed fields (confirmed_fraud, fs_misstatement, at_risk, population, opportunity, susceptibility, commitment) with code-gated decomposition footing (auto-rejected by blind reviewer if parts fail to foot); unified verdict/rating in deriveCanonicalVerdictAndRating (FS errors force FS_MISSTATEMENT_EXCEPTION, never CLEAN; TRUE_FRAUD restricted strictly to proven diversion; structuring/commission classified SUSPECTED_FRAUD_ESCALATE); unified counts (total/confirmed/blocked/rejected, registry 71 everywhere, zero 47) across Engagements list, War Room, Report, and Export; added code-gated cycle checks for Case E (at_risk unsupported only vs separate population), Case G (decomposed shortage/recipe/NRV), Case H (ghost + FA + covenant + shareholder loan), Case I (suspected escalation + separate susceptibility), Case J (IC + cut-off + advance + separate commitment); fixed TEST OFF sub-checkboxes disabled & unchecked; disabled Retry/Cancel on approved/recorded jobs; added Self-Improver Failure Determination Engine (7 signals with thresholds, root-cause dedupe, Confirmation FP check, severity gates, lifecycle, per-bot metrics, hard gate blocking instruction patches for procedural bugs or missing failure records).',
+    files_changed: [
+      'shared/schemas.ts',
+      'shared/p1Integrity.ts',
+      'shared/registry.ts',
+      'server/engine/rules.ts',
+      'server/engine/cycleFixEngines.ts',
+      'server/engine/orchestrator.ts',
+      'server/engine/failureDetermination.ts',
+      'server/persistence/runStore.ts',
+      'server/index.ts',
+      'src/components/WarRoomV2.tsx',
+      'src/components/SettingsView.tsx',
+      'src/components/JobBoardAndRegistry.tsx',
+      'src/components/ReviewGateAndImproverView.tsx',
+      'package.json',
+      'README.md',
+      'tests/forse.acceptance.test.ts',
+    ],
+  },
   {
     version: 'v1.10.0',
     date: '2027-01-02',

@@ -742,7 +742,7 @@ export const ReviewGateAndImproverView: React.FC<Props> = ({
               download="BOT-INSTRUCTIONS.json"
               className="inline-flex items-center gap-1 font-mono text-[10px] text-cyan-300 hover:underline"
             >
-              <Download className="w-3 h-3" /> Export Live Versions (47 Bots)
+              <Download className="w-3 h-3" /> Export Live Versions (71 Bots)
             </a>
           </div>
           <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">

@@ -12,10 +12,12 @@ import type {
 import type { EngagementEvidenceStore } from '../ingestion/evidenceStore.js';
 import {
   computeCanonicalExposureBreakdown,
+  computeCanonicalRunCounts,
   computeCanonicalRunScore,
   computeSignOffGate,
   dedupeConfirmedFindings,
   deriveCanonicalFraudRating,
+  deriveCanonicalVerdictAndRating,
 } from '../../shared/p1Integrity.js';
 
 export interface EngagementSessionRow {
@@ -924,18 +926,20 @@ export class PersistentRunStore {
 
       const canonicalScore = computeCanonicalRunScore(latest);
       const signOffGate = computeSignOffGate(latest);
+      const latestCounts = computeCanonicalRunCounts(latest);
+      const latestDerived = deriveCanonicalVerdictAndRating(latest);
       const latestConfirmedIds = new Set(latest?.coordinator_report?.confirmed_finding_ids ?? []);
       const latestConfirmed = dedupeConfirmedFindings(
         (latest?.findings ?? []).filter((f) => latestConfirmedIds.has(f.id)),
       );
       const exposureBreakdown = computeCanonicalExposureBreakdown(latestConfirmed);
       const fraudExposureEur = exposureBreakdown.headline_eur;
-      const canonicalFraudRating = deriveCanonicalFraudRating(latest);
+      const canonicalFraudRating = latest ? latestDerived.fraud_rating : '—';
 
       const versions = runs.map((r, idx) => {
         const vScore = computeCanonicalRunScore(r);
-        const vConfIds = new Set(r.coordinator_report?.confirmed_finding_ids ?? []);
-        const vConfirmed = dedupeConfirmedFindings(r.findings.filter((f) => vConfIds.has(f.id)));
+        const vCounts = computeCanonicalRunCounts(r);
+        const vDerived = deriveCanonicalVerdictAndRating(r);
         const prevSame = runs
           .slice(0, idx)
           .find(
@@ -951,10 +955,10 @@ export class PersistentRunStore {
           run_id: r.id,
           started_at: r.started_at,
           status: r.human_signoff?.signed ? 'signed_off' : r.status,
-          verdict: r.control_assessment?.overall_verdict ?? r.status.toUpperCase(),
-          findings_count: vConfirmed.length,
-          blocked_count: r.reviews.filter((rv) => rv.verdict === 'reject' && rv.auto_rejected).length,
-          fraud_rating: deriveCanonicalFraudRating(r),
+          verdict: vDerived.verdict,
+          findings_count: vCounts.confirmed,
+          blocked_count: vCounts.blocked,
+          fraud_rating: vDerived.fraud_rating,
           fs_errors: r.fs_health_report?.fs_errors_count ?? 0,
           tokens: r.totals.totalTokens,
           cost_eur: r.totals.estimatedCostEur,
@@ -982,9 +986,9 @@ export class PersistentRunStore {
           ? signOffGate.badgeLabel
           : status.replace(/_/g, ' '),
         is_legacy_signed_with_pending: signOffGate.isLegacySignedWithPending,
-        verdict: latest?.control_assessment?.overall_verdict ?? (latest ? latest.status.toUpperCase() : '—'),
-        findings_count: latestConfirmed.length,
-        blocked_count: latest?.reviews.filter((rv) => rv.verdict === 'reject' && rv.auto_rejected).length ?? 0,
+        verdict: latest ? latestDerived.verdict : '—',
+        findings_count: latestCounts.confirmed,
+        blocked_count: latestCounts.blocked,
         fraud_rating: canonicalFraudRating,
         fs_errors: latest?.fs_health_report?.fs_errors_count ?? 0,
         tokens: latest?.totals.totalTokens ?? 0,

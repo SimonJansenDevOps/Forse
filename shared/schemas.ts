@@ -332,8 +332,20 @@ export type Job = z.infer<typeof JobSchema>;
 export const SeveritySchema = z.enum(['critical', 'high', 'medium', 'low', 'info']);
 export type Severity = z.infer<typeof SeveritySchema>;
 
+export const ExposureTypeSchema = z.enum([
+  'confirmed_fraud',
+  'fs_misstatement',
+  'at_risk',
+  'population',
+  'opportunity',
+  'susceptibility',
+  'commitment',
+]);
+export type ExposureType = z.infer<typeof ExposureTypeSchema>;
+
 export const FindingTypeSchema = z.enum([
   'fraud_or_misstatement',
+  'suspected_fraud_escalate',
   'design_deficiency',
   'operating_failure',
   'incomplete_evidence',
@@ -364,6 +376,18 @@ export const FindingSchema = z.object({
   cycle_id: z.string().optional(),
   control_ids: z.array(z.string()).optional(),
   ideal_sod_refs: z.array(z.string()).optional(),
+  // v1.11.0 Typed exposure & decomposition footing
+  exposure_type: ExposureTypeSchema.optional(),
+  decomposition_parts: z
+    .array(
+      z.object({
+        label: z.string(),
+        amount_eur: z.number(),
+        evidence_ref: z.string(),
+      }),
+    )
+    .optional(),
+  decomposition_foots: z.boolean().optional(),
 });
 export type Finding = z.infer<typeof FindingSchema>;
 
@@ -656,7 +680,9 @@ export const ControlAssessmentSchema = z.object({
     'CLEAN',
     'DESIGN_DEFICIENCY',
     'OPERATING_FAILURE',
+    'FS_MISSTATEMENT_EXCEPTION',
     'INCOMPLETE_ESCALATE',
+    'SUSPECTED_FRAUD_ESCALATE',
     'TRUE_FRAUD',
   ]),
   rationale: z.string(),

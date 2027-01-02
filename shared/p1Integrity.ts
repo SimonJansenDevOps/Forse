@@ -1,4 +1,4 @@
-import type { Finding, RunState } from './schemas.js';
+import type { ExposureType, Finding, RunState } from './schemas.js';
 import { buildSingleHumanGateState, type SingleGateItem } from './singleHumanGate.js';
 
 // ============================================================================
@@ -249,32 +249,215 @@ export function dedupeConfirmedFindings(findings: Finding[]): Finding[] {
 }
 
 /**
- * Single-source Fraud Rating derived strictly from overall verdict + confirmed findings.
- * Guarantees Engagements list === War Room === Report (fixes H/I showing LOW).
+ * v1.11.0 Single-Source Verdict & Fraud Rating (Procedural Fix — ROOT-CAUSE-AJ-2027-01-02):
+ * - FS errors => NEVER CLEAN (returns FS_MISSTATEMENT_EXCEPTION / ELEVATED_FS_MISSTATEMENT).
+ * - TRUE_FRAUD ONLY for proven diversion (ghost vendor, IBAN diversion, ghost payroll).
+ * - Structuring / unapproved commission without proven diversion => SUSPECTED_FRAUD_ESCALATE.
+ * - Missing critical evidence => INCOMPLETE_ESCALATE.
+ * - Design deficiency vs Operating failure kept strictly distinct.
  */
-export function deriveCanonicalFraudRating(run: RunState | null | undefined): string {
-  if (!run) return '—';
-  const verdict = run.control_assessment?.overall_verdict ?? '';
+export const PROVEN_DIVERSION_RULE_IDS = new Set([
+  'RULE-P2P-HIDDEN-IBAN-DIVERSION',
+  'RULE-P2P-IBAN-DIVERSION',
+  'RULE-P2P-TEMP-IBAN-DIVERSION',
+  'RULE-PAYROLL-DUPLICATE-IBAN-GHOST',
+  'RULE-CASH-INSIDER-IBAN',
+]);
+
+export const SUSPECTED_FRAUD_RULE_IDS = new Set([
+  'RULE-CASH-STRUCTURING-AGGREGATION',
+  'RULE-CASH-AGENT-BRIBERY-RISK',
+]);
+
+export interface CanonicalVerdictAndRating {
+  verdict:
+    | 'CLEAN'
+    | 'DESIGN_DEFICIENCY'
+    | 'OPERATING_FAILURE'
+    | 'FS_MISSTATEMENT_EXCEPTION'
+    | 'INCOMPLETE_ESCALATE'
+    | 'SUSPECTED_FRAUD_ESCALATE'
+    | 'TRUE_FRAUD';
+  fraud_rating: string;
+  basis: string;
+}
+
+export function deriveCanonicalVerdictAndRating(run: RunState | null | undefined): CanonicalVerdictAndRating {
+  if (!run) {
+    return { verdict: 'CLEAN', fraud_rating: '—', basis: 'No run loaded' };
+  }
   const confIds = new Set(run.coordinator_report?.confirmed_finding_ids ?? []);
   const confirmed = dedupeConfirmedFindings(
     (run.findings ?? []).filter((f) => (confIds.size > 0 ? confIds.has(f.id) : true)),
-  );
-  const hasConfirmedFraud = confirmed.some(
-    (f) =>
-      f.severity !== 'info' &&
-      f.rule_id !== 'RULE-FRAUD-SUSCEPTIBILITY' &&
-      f.finding_type === 'fraud_or_misstatement',
-  );
+  ).filter((f) => f.severity !== 'info' && f.rule_id !== 'RULE-FRAUD-SUSCEPTIBILITY' && f.rule_id !== 'RULE-IC-CONTROL-SUMMARY');
 
-  if (verdict === 'TRUE_FRAUD' || hasConfirmedFraud) return 'HIGH_CONFIRMED_EXPOSURE';
-  if (verdict === 'INCOMPLETE_ESCALATE') return 'MEDIUM_UNKNOWN';
-  if (verdict === 'DESIGN_DEFICIENCY') return 'HIGH_OPPORTUNITY';
-  if (verdict === 'OPERATING_FAILURE') return 'ELEVATED_OPERATING_RISK';
-  if (verdict === 'CLEAN') return 'LOW';
-  return run.fraud_consideration_report?.susceptibility_rating ?? 'LOW';
+  const hasProvenDiversion = confirmed.some(
+    (f) =>
+      PROVEN_DIVERSION_RULE_IDS.has(f.rule_id) ||
+      (f.finding_type === 'fraud_or_misstatement' && !SUSPECTED_FRAUD_RULE_IDS.has(f.rule_id)),
+  );
+  const hasSuspectedFraud = confirmed.some(
+    (f) => f.finding_type === 'suspected_fraud_escalate' || SUSPECTED_FRAUD_RULE_IDS.has(f.rule_id),
+  );
+  const hasIncomplete =
+    confirmed.some((f) => f.finding_type === 'incomplete_evidence') ||
+    run.control_assessment?.completeness_status === 'incomplete_escalated' ||
+    (run.engagement?.missing_critical?.length ?? 0) > 0;
+  const fsErrCount =
+    (run.fs_health_report?.fs_errors_count ?? 0) +
+    confirmed.filter((f) => f.finding_type === 'fs_error').length;
+  const hasOperating = confirmed.some((f) => f.finding_type === 'operating_failure');
+  const hasDesign =
+    confirmed.some((f) => f.finding_type === 'design_deficiency') ||
+    run.control_assessment?.design_effectiveness === 'design_deficiency';
+
+  if (hasProvenDiversion) {
+    return {
+      verdict: 'TRUE_FRAUD',
+      fraud_rating: 'HIGH_CONFIRMED_EXPOSURE',
+      basis: 'Proven fund diversion / ghost-party fraud confirmed by blind reviewer.',
+    };
+  }
+  if (hasSuspectedFraud) {
+    return {
+      verdict: 'SUSPECTED_FRAUD_ESCALATE',
+      fraud_rating: 'HIGH_SUSPECTED_ESCALATE',
+      basis: 'Structuring / unapproved commission / bribery risk indicators confirmed without proven diversion — escalated as suspected fraud (not TRUE_FRAUD).',
+    };
+  }
+  if (hasIncomplete) {
+    return {
+      verdict: 'INCOMPLETE_ESCALATE',
+      fraud_rating: 'MEDIUM_UNKNOWN',
+      basis: 'Mandatory evidence missing or population incomplete — scope limitation escalated, never CLEAN.',
+    };
+  }
+  if (fsErrCount > 0) {
+    return {
+      verdict: 'FS_MISSTATEMENT_EXCEPTION',
+      fraud_rating: 'ELEVATED_FS_MISSTATEMENT',
+      basis: `${fsErrCount} confirmed Financial Statement / accounting misstatement(s) — FS errors force non-CLEAN verdict.`,
+    };
+  }
+  if (hasOperating) {
+    return {
+      verdict: 'OPERATING_FAILURE',
+      fraud_rating: 'ELEVATED_OPERATING_RISK',
+      basis: 'Controls failed in operation on tested transactions.',
+    };
+  }
+  if (hasDesign) {
+    return {
+      verdict: 'DESIGN_DEFICIENCY',
+      fraud_rating: 'HIGH_OPPORTUNITY',
+      basis: 'Control design / SoD deficiency identified without confirmed diversion loss.',
+    };
+  }
+  return {
+    verdict: 'CLEAN',
+    fraud_rating: 'LOW',
+    basis: 'Complete evidence tested with zero confirmed fraud, FS, operating, or design exceptions.',
+  };
+}
+
+/**
+ * Single-source Fraud Rating derived strictly from deriveCanonicalVerdictAndRating.
+ * Guarantees Engagements list === War Room === Report.
+ */
+export function deriveCanonicalFraudRating(run: RunState | null | undefined): string {
+  if (!run) return '—';
+  return deriveCanonicalVerdictAndRating(run).fraud_rating;
+}
+
+export interface CanonicalRunCounts {
+  total: number;
+  confirmed: number;
+  blocked: number;
+  rejected: number;
+  registry_bots: number;
+}
+
+/**
+ * Single-source Run Counts defined once and used identically on Engagements list, War Room, Report, and Export.
+ */
+export function computeCanonicalRunCounts(run: RunState | null | undefined): CanonicalRunCounts {
+  if (!run) {
+    return { total: 0, confirmed: 0, blocked: 0, rejected: 0, registry_bots: 71 };
+  }
+  const allFindings = run.findings ?? [];
+  const confIds = new Set(run.coordinator_report?.confirmed_finding_ids ?? []);
+  const reviews = run.reviews ?? [];
+  const confirmedDeduped = dedupeConfirmedFindings(
+    allFindings.filter((f) => confIds.has(f.id) && f.severity !== 'info' && f.rule_id !== 'RULE-FRAUD-SUSCEPTIBILITY' && f.rule_id !== 'RULE-IC-CONTROL-SUMMARY'),
+  );
+  const blocked = reviews.filter((r) => r.verdict === 'reject' && r.auto_rejected).length;
+  const rejected = reviews.filter((r) => r.verdict === 'reject' && !r.auto_rejected).length;
+  return {
+    total: allFindings.length,
+    confirmed: confirmedDeduped.length,
+    blocked,
+    rejected,
+    registry_bots: 71,
+  };
+}
+
+export interface PinnedRunIdentity {
+  engagement_id: string;
+  engagement_name: string;
+  run_id: string;
+  version: number;
+  timestamp: string;
+  mode: string;
+  mode_label: string;
+}
+
+export function extractPinnedRunIdentity(run: RunState | null | undefined): PinnedRunIdentity | null {
+  if (!run) return null;
+  const mode = String(run.mode ?? 'recorded_fallback');
+  return {
+    engagement_id: run.project_key ?? run.engagement?.id ?? run.id,
+    engagement_name: run.engagement?.name ?? run.brief?.engagement ?? 'Engagement',
+    run_id: run.id,
+    version: run.project_version ?? 1,
+    timestamp: run.finished_at ?? run.started_at ?? '',
+    mode,
+    mode_label: mode === 'live_gemini' ? 'LIVE' : mode === 'agy_cli' ? 'AGY CLI' : 'RECORDED',
+  };
+}
+
+export function validateDecompositionFoots(f: Finding): boolean {
+  if (!f.decomposition_parts || f.decomposition_parts.length === 0) return true;
+  const sum = Math.round(f.decomposition_parts.reduce((s, p) => s + (p.amount_eur || 0), 0) * 100) / 100;
+  return Math.abs(sum - Math.round((f.amount || 0) * 100) / 100) <= 0.01;
+}
+
+export function inferExposureType(f: Finding): ExposureType {
+  if (f.exposure_type) return f.exposure_type;
+  if (PROVEN_DIVERSION_RULE_IDS.has(f.rule_id)) return 'confirmed_fraud';
+  if (SUSPECTED_FRAUD_RULE_IDS.has(f.rule_id)) return 'at_risk';
+  if (f.rule_id === 'RULE-LOW-CPI-CHANNEL-EXPOSURE' || f.rule_id === 'RULE-FRAUD-SUSCEPTIBILITY') return 'susceptibility';
+  if (f.rule_id === 'RULE-CTR-COMMITMENT-DISCLOSURE') return 'commitment';
+  if (f.finding_type === 'design_deficiency') return 'opportunity';
+  if (f.finding_type === 'fs_error') return 'fs_misstatement';
+  if (f.finding_type === 'incomplete_evidence' || f.finding_type === 'suspected_fraud_escalate') return 'at_risk';
+  if (f.finding_type === 'fraud_or_misstatement') return 'confirmed_fraud';
+  return 'at_risk';
+}
+
+export interface TypedExposureFields {
+  confirmed_fraud: number;
+  fs_misstatement: number;
+  at_risk: number;
+  population: number;
+  opportunity: number;
+  susceptibility: number;
+  commitment: number;
 }
 
 export interface CanonicalExposureBreakdown {
+  // v1.11.0 7 strictly separated typed exposure fields (NEVER summed across unlike types!)
+  typed: TypedExposureFields;
+  // Backward-compatible aliases (derived strictly from typed fields)
   fraud_eur: number;
   operating_eur: number;
   fs_and_assets_eur: number;
@@ -285,62 +468,88 @@ export interface CanonicalExposureBreakdown {
 }
 
 /**
- * Single-source Exposure Breakdown separated strictly by category:
- * Fraud | Operating | FS & Assets/Loans | Incomplete At-Risk | Channel Volume.
- * Never folds full AP register or loan face value into Fraud €.
+ * Single-source Typed Exposure Breakdown separated strictly into 7 non-summable types:
+ * confirmed_fraud | fs_misstatement | at_risk | population | opportunity | susceptibility | commitment.
+ * Never sums unlike types; excludes findings whose decomposition fails to foot.
  */
 export function computeCanonicalExposureBreakdown(findings: Finding[]): CanonicalExposureBreakdown {
   const deduped = dedupeConfirmedFindings(findings);
-  let fraud_eur = 0;
+  const typed: TypedExposureFields = {
+    confirmed_fraud: 0,
+    fs_misstatement: 0,
+    at_risk: 0,
+    population: 0,
+    opportunity: 0,
+    susceptibility: 0,
+    commitment: 0,
+  };
   let operating_eur = 0;
-  let fs_and_assets_eur = 0;
   let incomplete_at_risk_eur = 0;
-  let channel_volume_eur = 0;
 
   const seenGroups = new Set<string>();
+  const seenFsRuleAmt = new Set<string>();
   for (const f of deduped) {
     if (f.severity === 'info' || !f.amount || f.amount <= 0) continue;
     if (f.rule_id === 'RULE-FRAUD-SUSCEPTIBILITY' || f.rule_id === 'RULE-IC-CONTROL-SUMMARY') continue;
+    // Code-gated decomposition footing check: if decomposed parts don't foot, block from exposure totals
+    if (!validateDecompositionFoots(f)) continue;
+
     const gid = deriveFraudGroupId(f);
     if (seenGroups.has(gid)) continue;
     seenGroups.add(gid);
 
-    if (f.finding_type === 'incomplete_evidence') {
-      incomplete_at_risk_eur += f.amount;
-    } else if (f.rule_id === 'RULE-LOW-CPI-CHANNEL-EXPOSURE') {
-      channel_volume_eur += f.amount;
-    } else if (f.finding_type === 'fraud_or_misstatement') {
-      fraud_eur += f.amount;
-    } else if (f.finding_type === 'fs_error') {
-      fs_and_assets_eur += f.amount;
-    } else {
-      operating_eur += f.amount;
+    const expType = inferExposureType(f);
+    // Deduplicate FS misstatements that report the same error across both BS/Note & Cast rules
+    if (expType === 'fs_misstatement') {
+      const fsKey = `${Math.round(f.amount)}|${(f.evidence_refs?.[0] ?? '').toUpperCase()}`;
+      if (seenFsRuleAmt.has(fsKey)) continue;
+      seenFsRuleAmt.add(fsKey);
     }
+
+    typed[expType] += f.amount;
+    if (f.finding_type === 'incomplete_evidence') incomplete_at_risk_eur += f.amount;
+    else if (f.finding_type === 'operating_failure' && expType === 'at_risk') operating_eur += f.amount;
   }
 
   const r2 = (n: number) => Math.round(n * 100) / 100;
-  fraud_eur = r2(fraud_eur);
+  typed.confirmed_fraud = r2(typed.confirmed_fraud);
+  typed.fs_misstatement = r2(typed.fs_misstatement);
+  typed.at_risk = r2(typed.at_risk);
+  typed.population = r2(typed.population);
+  typed.opportunity = r2(typed.opportunity);
+  typed.susceptibility = r2(typed.susceptibility);
+  typed.commitment = r2(typed.commitment);
   operating_eur = r2(operating_eur);
-  fs_and_assets_eur = r2(fs_and_assets_eur);
   incomplete_at_risk_eur = r2(incomplete_at_risk_eur);
-  channel_volume_eur = r2(channel_volume_eur);
 
   const parts: string[] = [];
-  if (fraud_eur > 0) parts.push(`Fraud €${fraud_eur.toLocaleString('en-US')}`);
-  if (operating_eur > 0) parts.push(`Operating €${operating_eur.toLocaleString('en-US')}`);
-  if (fs_and_assets_eur > 0) parts.push(`FS/Assets/Loans €${fs_and_assets_eur.toLocaleString('en-US')}`);
-  if (channel_volume_eur > 0) parts.push(`Low-CPI Channel €${channel_volume_eur.toLocaleString('en-US')}`);
-  if (incomplete_at_risk_eur > 0) parts.push(`Incomplete PBC (unverified scope)`);
+  if (typed.confirmed_fraud > 0) parts.push(`Confirmed Fraud €${typed.confirmed_fraud.toLocaleString('en-US')}`);
+  if (typed.fs_misstatement > 0) parts.push(`FS Misstatement €${typed.fs_misstatement.toLocaleString('en-US')}`);
+  if (typed.at_risk > 0) parts.push(`At-Risk €${typed.at_risk.toLocaleString('en-US')}`);
+  if (typed.opportunity > 0) parts.push(`Opportunity €${typed.opportunity.toLocaleString('en-US')}`);
+  if (typed.susceptibility > 0) parts.push(`Susceptibility €${typed.susceptibility.toLocaleString('en-US')}`);
+  if (typed.commitment > 0) parts.push(`Commitment €${typed.commitment.toLocaleString('en-US')}`);
+  if (typed.population > 0) parts.push(`Population €${typed.population.toLocaleString('en-US')}`);
 
-  // Headline numeric exposure: Fraud + Operating exceptions (never full AP register or loan face value!)
-  const headline_eur = r2(fraud_eur + operating_eur > 0 ? fraud_eur + operating_eur : fs_and_assets_eur);
+  // Headline NEVER sums across unlike types! Picks highest-priority non-zero typed bucket.
+  const headline_eur =
+    typed.confirmed_fraud > 0
+      ? typed.confirmed_fraud
+      : typed.fs_misstatement > 0
+        ? typed.fs_misstatement
+        : typed.at_risk > 0
+          ? typed.at_risk
+          : typed.opportunity > 0
+            ? typed.opportunity
+            : 0;
 
   return {
-    fraud_eur,
+    typed,
+    fraud_eur: typed.confirmed_fraud,
     operating_eur,
-    fs_and_assets_eur,
+    fs_and_assets_eur: typed.fs_misstatement,
     incomplete_at_risk_eur,
-    channel_volume_eur,
+    channel_volume_eur: typed.susceptibility,
     headline_eur,
     breakdown_label: parts.length > 0 ? parts.join(' · ') : '€0 (No material exceptions)',
   };

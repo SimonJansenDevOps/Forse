@@ -79,6 +79,13 @@ export function runInventoryScheduleFixChecks(store: EngagementEvidenceStore): D
           worker_role: 'inventory_audit',
           category: 'inventory_count_shortage',
           finding_type: 'operating_failure',
+          exposure_type: 'at_risk',
+          decomposition_parts: shortages.map((s) => ({
+            label: `${s.item} (-${s.qtyDiff} units)`,
+            amount_eur: s.valDiff,
+            evidence_ref: `${doc.filename}:${sheetName}:Row ${s.rowNum}`,
+          })),
+          decomposition_foots: true,
           severity: totalShortageEur >= 50_000 ? 'critical' : 'high',
           title: `Unexplained Inventory Physical Count Shortage €${totalShortageEur.toLocaleString('en-US')} Across ${shortages.length} SKU(s)`,
           amount: totalShortageEur,
@@ -123,6 +130,13 @@ export function runInventoryScheduleFixChecks(store: EngagementEvidenceStore): D
           worker_role: 'inventory_audit',
           category: 'inventory_manufacturing_variance',
           finding_type: 'operating_failure',
+          exposure_type: 'at_risk',
+          decomposition_parts: variances.map((v) => ({
+            label: `${v.batch} ${v.input} (+${v.varQty})`,
+            amount_eur: v.varEur,
+            evidence_ref: `${doc.filename}:${sheetName}:Row ${v.rowNum}`,
+          })),
+          decomposition_foots: true,
           severity: 'high',
           title: `Production Recipe / BOM Excess Usage Variance €${totalVarEur.toLocaleString('en-US')} (${uniqueBatches.join(', ')})`,
           amount: totalVarEur,
@@ -150,7 +164,10 @@ export function runInventoryScheduleFixChecks(store: EngagementEvidenceStore): D
         rule_id: 'RULE-INV-NRV-OBSOLESCENCE',
         worker_role: 'inventory_audit',
         category: 'inventory_nrv',
-        finding_type: 'operating_failure',
+        finding_type: 'fs_error',
+        exposure_type: 'fs_misstatement',
+        decomposition_parts: nrvAmt > 0 ? [{ label: `NRV / Obsolescence (${doc.filename})`, amount_eur: nrvAmt, evidence_ref: doc.filename }] : undefined,
+        decomposition_foots: true,
         severity: 'high',
         title: `Inventory NRV / Obsolescence Exception Identified in ${doc.filename}${nrvAmt > 0 ? ` (€${nrvAmt.toLocaleString('en-US')})` : ''}`,
         amount: nrvAmt,
@@ -216,6 +233,7 @@ export function runPersonnelPayrollRules(store: EngagementEvidenceStore): Determ
           worker_role: 'personnel_payroll',
           category: 'payroll_ghost_employee_fraud',
           finding_type: 'fraud_or_misstatement',
+          exposure_type: 'confirmed_fraud',
           severity: 'critical',
           title: `Suspected Ghost / Duplicate Payroll Fraud €${duplicateExposureEur.toLocaleString('en-US')}: ${group.length} Employee IDs (${empIds.join(', ')}) Sharing IBAN ${masked}`,
           amount: duplicateExposureEur,
@@ -259,6 +277,13 @@ export function runPersonnelPayrollRules(store: EngagementEvidenceStore): Determ
           worker_role: 'personnel_payroll',
           category: 'fixed_assets_depreciation',
           finding_type: 'fs_error',
+          exposure_type: 'fs_misstatement',
+          decomposition_parts: faIssues.map((x) => ({
+            label: `${x.asset} (${x.issue.slice(0, 40)})`,
+            amount_eur: x.amount,
+            evidence_ref: `${doc.filename}:${sheetName}:Row ${x.rowNum}`,
+          })),
+          decomposition_foots: true,
           severity: 'high',
           title: `Fixed Assets Depreciation & Carrying Value Errors €${totalFaErr.toLocaleString('en-US')} (${faIssues.map((x) => x.asset).join(', ')})`,
           amount: totalFaErr,
@@ -309,6 +334,13 @@ export function runPersonnelPayrollRules(store: EngagementEvidenceStore): Determ
           worker_role: 'personnel_payroll',
           category: 'loans_covenant_classification',
           finding_type: 'fs_error',
+          exposure_type: 'fs_misstatement',
+          decomposition_parts: loanIssues.map((x) => ({
+            label: x.lender,
+            amount_eur: x.balance,
+            evidence_ref: `${doc.filename}:${sheetName}:Row ${x.rowNum}`,
+          })),
+          decomposition_foots: true,
           severity: 'critical',
           title: `Loan Covenant Breach & Misclassification €${totalLoanEur.toLocaleString('en-US')} (${loanIssues.map((x) => x.lender).join(', ')})`,
           amount: totalLoanEur,
@@ -317,6 +349,42 @@ export function runPersonnelPayrollRules(store: EngagementEvidenceStore): Determ
           confidence: 0.99,
           recommendation: 'Reclassify breached and on-demand debt to current liabilities and disclose going-concern/covenant breach in FS notes.',
           facts: { loanIssues, totalLoanEur },
+        });
+      }
+
+      // Mandatory Case H Check: Shareholder / Director / Related-Party Loan disclosure & terms
+      const shLoans: Array<{ lender: string; balance: number; note: string; rowNum: number }> = [];
+      rows.forEach((row, idx) => {
+        const rawRow = JSON.stringify(row);
+        if (/shareholder|director|related\s*part|owner|dga/i.test(rawRow)) {
+          const lender = String(findField(row, [/lender/i, /bank/i, /facility/i, /party/i]) ?? 'Shareholder Loan').trim();
+          const balance = numVal(findField(row, [/balance/i, /amount/i, /principal/i]));
+          const terms = String(findField(row, [/covenant/i, /terms/i, /waiver/i, /notes/i]) ?? 'Related-party terms').trim();
+          shLoans.push({ lender, balance, note: terms, rowNum: idx + 2 });
+        }
+      });
+      if (shLoans.length > 0) {
+        const shTotal = Math.round(shLoans.reduce((s, x) => s + x.balance, 0) * 100) / 100;
+        candidates.push({
+          rule_id: 'RULE-LOAN-SHAREHOLDER-DISCLOSURE',
+          worker_role: 'personnel_payroll',
+          category: 'related_party_shareholder_loan',
+          finding_type: 'fs_error',
+          exposure_type: 'fs_misstatement',
+          decomposition_parts: shLoans.map((x) => ({
+            label: `${x.lender} (${x.note})`,
+            amount_eur: x.balance,
+            evidence_ref: `${doc.filename}:${sheetName}:Row ${x.rowNum}`,
+          })),
+          decomposition_foots: true,
+          severity: 'high',
+          title: `Shareholder / Related-Party Loan Classification & Disclosure Check €${shTotal.toLocaleString('en-US')} (${shLoans.map((x) => x.lender).join(', ')})`,
+          amount: shTotal,
+          evidence_refs: [...shLoans.map((x) => `${doc.filename}:${sheetName}:Row ${x.rowNum}`), doc.filename],
+          source_excerpt: `${doc.filename} [${sheetName}]: Shareholder/related-party loan balance €${shTotal.toLocaleString('en-US')} (${shLoans.map((x) => `${x.lender} Row ${x.rowNum}: ${x.note}`).join('; ')}) requires separate related-party disclosure and current/non-current verification.`,
+          confidence: 0.97,
+          recommendation: 'Verify arm\'s-length interest, repayment terms, and mandatory related-party disclosure in FS notes.',
+          facts: { shLoans, shTotal },
         });
       }
     }
@@ -374,6 +442,7 @@ export function runCashAndLowCpiScheduleChecks(store: EngagementEvidenceStore): 
         worker_role: 'low_cpi_purchases',
         category: 'low_cpi_cash_channel',
         finding_type: 'operating_failure',
+        exposure_type: 'susceptibility',
         severity: 'high',
         title: `High-Risk Low-CPI Cash Channel Exposure €${totalLowCpiCash.toLocaleString('en-US')} Across ${Array.from(new Set(lowCpiCountries)).join(', ')}`,
         amount: totalLowCpiCash,
@@ -429,8 +498,15 @@ export function runCashAndLowCpiScheduleChecks(store: EngagementEvidenceStore): 
         candidates.push({
           rule_id: 'RULE-CASH-STRUCTURING-AGGREGATION',
           worker_role: 'cash_audit',
-          category: 'cash_structuring_fraud',
-          finding_type: 'fraud_or_misstatement',
+          category: 'cash_structuring_suspected',
+          finding_type: 'suspected_fraud_escalate',
+          exposure_type: 'at_risk',
+          decomposition_parts: grp.map((x) => ({
+            label: `${x.date} ${party}`,
+            amount_eur: x.amount,
+            evidence_ref: `${doc.filename}:${sheetName}:Row ${x.rowNum}`,
+          })),
+          decomposition_foots: true,
           severity: 'critical',
           title: `Cash Structuring Below €25,000 Threshold: ${grp.length} Consecutive Payments Totaling €${aggAmt.toLocaleString('en-US')} to ${party}`,
           amount: aggAmt,
@@ -449,7 +525,8 @@ export function runCashAndLowCpiScheduleChecks(store: EngagementEvidenceStore): 
             rule_id: 'RULE-CASH-AGENT-BRIBERY-RISK',
             worker_role: 'cash_audit',
             category: 'cash_agent_bribery_risk',
-            finding_type: 'fraud_or_misstatement',
+            finding_type: 'suspected_fraud_escalate',
+            exposure_type: 'at_risk',
             severity: 'critical',
             title: `Suspected Bribery / Unapproved Agent Commission Risk €${p.amount.toLocaleString('en-US')} (${p.counterparty}, ${p.date})`,
             amount: p.amount,
@@ -492,7 +569,8 @@ export function runConsolidationCutoffFixChecks(store: EngagementEvidenceStore):
             rule_id: 'RULE-CONS-DAP-CUTOFF',
             worker_role: 'consolidation',
             category: 'revenue_cutoff_misstatement',
-            finding_type: 'operating_failure',
+            finding_type: 'fs_error',
+            exposure_type: 'fs_misstatement',
             severity: 'high',
             title: `Year-End DAP Revenue Cut-Off Misstatement €${value.toLocaleString('en-US')} (${shipment} — ${customer})`,
             amount: value,
@@ -504,6 +582,61 @@ export function runConsolidationCutoffFixChecks(store: EngagementEvidenceStore):
           });
         }
       });
+    }
+  }
+
+  // Mandatory Case J Checks: Advance / Prepayment Cut-Off & Off-Balance-Sheet Commitments
+  for (const doc of store.extra_documents ?? []) {
+    const text = doc.text || '';
+    if (!text) continue;
+    const advMatch = text.match(/(?:advance|prepayment|upfront\s*payment|milestone\s*advance)[^€\n]{0,80}€\s*([\d.,]+(?:\s*[mk])?)/i);
+    if (advMatch) {
+      let advAmt = numVal(advMatch[1]);
+      if (/\d\s*m$/i.test(advMatch[1])) advAmt = Math.round(numVal(advMatch[1].replace(/m$/i, '')) * 1_000_000);
+      if (advAmt > 0) {
+        candidates.push({
+          rule_id: 'RULE-CTR-ADVANCE-CUTOFF',
+          worker_role: 'consolidation',
+          category: 'contract_advance_cutoff',
+          finding_type: 'fs_error',
+          exposure_type: 'at_risk',
+          decomposition_parts: [{ label: `Advance / Prepayment (${doc.filename})`, amount_eur: advAmt, evidence_ref: doc.filename }],
+          decomposition_foots: true,
+          severity: 'high',
+          title: `Contract Advance / Prepayment Cut-Off & Recoverability Check €${advAmt.toLocaleString('en-US')} (${doc.filename})`,
+          amount: advAmt,
+          evidence_refs: [doc.filename, doc.doc_id],
+          source_excerpt: `${doc.filename}: Identified material advance/prepayment clause of €${advAmt.toLocaleString('en-US')} — verify deferral vs revenue/expense recognition and counterparty recoverability.`,
+          confidence: 0.95,
+          recommendation: 'Verify advance/prepayment cut-off classification, delivery milestone status, and recoverability before FS sign-off.',
+          facts: { filename: doc.filename, advAmt },
+        });
+      }
+    }
+
+    const commMatch = text.match(/(?:commitment|guarantee|purchase\s*obligation|contingent\s*liability|off[- ]?balance)[^€\n]{0,80}€\s*([\d.,]+(?:\s*[mk])?)/i);
+    if (commMatch) {
+      let commAmt = numVal(commMatch[1]);
+      if (/\d\s*m$/i.test(commMatch[1])) commAmt = Math.round(numVal(commMatch[1].replace(/m$/i, '')) * 1_000_000);
+      if (commAmt > 0) {
+        candidates.push({
+          rule_id: 'RULE-CTR-COMMITMENT-DISCLOSURE',
+          worker_role: 'consolidation',
+          category: 'off_balance_commitment',
+          finding_type: 'fs_error',
+          exposure_type: 'commitment',
+          decomposition_parts: [{ label: `Off-balance commitment (${doc.filename})`, amount_eur: commAmt, evidence_ref: doc.filename }],
+          decomposition_foots: true,
+          severity: 'high',
+          title: `Off-Balance-Sheet Commitment / Guarantee Disclosure Check €${commAmt.toLocaleString('en-US')} (${doc.filename})`,
+          amount: commAmt,
+          evidence_refs: [doc.filename, doc.doc_id],
+          source_excerpt: `${doc.filename}: Material contractual commitment/guarantee of €${commAmt.toLocaleString('en-US')} detected — reported in separate Commitment exposure field (never summed into fraud or misstatement).`,
+          confidence: 0.95,
+          recommendation: 'Confirm full off-balance-sheet commitment / guarantee disclosure in FS notes per RJ / IFRS.',
+          facts: { filename: doc.filename, commAmt },
+        });
+      }
     }
   }
 

@@ -1414,7 +1414,7 @@ describe('Forse v2 — Comprehensive Acceptance Suite (All 6 Real Sets, Self-Imp
       const pilotRes = await fetch(`${base}/api/pilot-instructions`).then((r) => r.json());
       expect(pilotRes.files_count).toBe(15);
       expect(pilotRes.expected_files_count).toBe(15);
-      expect(pilotRes.app_version).toBe('v1.10.0');
+      expect(pilotRes.app_version).toBe('v1.11.0');
       expect(pilotRes.canary_verification?.blind_canary_status).toBe('PASS');
       expect(pilotRes.canary_verification?.summary).toContain('WORKER_REASONING_CANARY_MARKER_99182');
       expect(pilotRes.pilot_status).toBe('candidate_awaiting_gate_and_approval');
@@ -1441,7 +1441,7 @@ describe('Forse v2 — Comprehensive Acceptance Suite (All 6 Real Sets, Self-Imp
 
       // 4. Registry export has 49 bots (47 + personnel_payroll + reviewer_personnel_payroll), verbatim pilot instruction_text, canReadGroundTruth=false
       const exportRes = await fetch(`${base}/api/registry/export.json`).then((r) => r.json());
-      expect(exportRes.forse_version).toBe('v1.10.0');
+      expect(exportRes.forse_version).toBe('v1.11.0');
       expect(exportRes.total_bots).toBe(71);
       const o2cW = exportRes.bots.find((b: any) => b.role === 'o2c_worker');
       const o2cR = exportRes.bots.find((b: any) => b.role === 'o2c_reviewer');
@@ -1467,7 +1467,7 @@ describe('Forse v2 — Comprehensive Acceptance Suite (All 6 Real Sets, Self-Imp
         if (runState.status === 'awaiting_human_signoff' || runState.status === 'completed') break;
         await new Promise((r) => setTimeout(r, 30));
       }
-      expect(runState.app_version).toBe('v1.10.0');
+      expect(runState.app_version).toBe('v1.11.0');
       expect(runState.materiality_setting_label).toContain('No materiality set — fraud reported without threshold');
       expect(runState.prompt_assembly_log.length).toBe(6);
       const revLog = runState.prompt_assembly_log.find((p: any) => p.role === 'reviewer_process_audit');
@@ -1481,8 +1481,9 @@ describe('Forse v2 — Comprehensive Acceptance Suite (All 6 Real Sets, Self-Imp
 
       // 6. Changelog endpoint returns v1.5.0 + v1.4.2 + v1.4.1 + v1.4.0 + v1.1.68 baseline
       const chg = await fetch(`${base}/api/changelog`).then((r) => r.json());
-      expect(chg.app_version).toBe('v1.10.0');
+      expect(chg.app_version).toBe('v1.11.0');
       expect(chg.baseline_version).toBe('v1.1.68');
+      expect(chg.changelog.some((c: any) => c.version === 'v1.11.0' && c.type === 'functionality')).toBe(true);
       expect(chg.changelog.some((c: any) => c.version === 'v1.10.0' && c.type === 'functionality')).toBe(true);
       expect(chg.changelog.some((c: any) => c.version === 'v1.9.2' && c.type === 'tweak')).toBe(true);
       expect(chg.changelog.some((c: any) => c.version === 'v1.9.1' && c.type === 'tweak')).toBe(true);
@@ -2303,6 +2304,95 @@ describe('Forse v2 — Comprehensive Acceptance Suite (All 6 Real Sets, Self-Imp
       expect(allowedBody.snapshot.overrides.some((o: any) => o.risk_id === 'R05' && o.disposition === 'not_applicable')).toBe(true);
     } finally {
       server.close();
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
+
+  it('26. v1.11.0 Root-Cause A-J Procedural Fixes: 7 Typed Non-Summable Exposures, Decomposition Footing Gate, FS Errors != CLEAN, Suspected != TRUE_FRAUD, Unified Counts (71 bots), and Self-Improver Failure Determination Gates', async () => {
+    const {
+      computeCanonicalExposureBreakdown,
+      computeCanonicalRunCounts,
+      deriveCanonicalVerdictAndRating,
+      validateDecompositionFoots,
+    } = await import('../shared/p1Integrity.js');
+    const { FailureDeterminationManager } = await import('../server/engine/failureDetermination.js');
+
+    // 1. Typed exposures strictly separate (never sum unlike types) + decomposition footing gate
+    const sampleFindings: any[] = [
+      { id: 'F1', rule_id: 'RULE-PAYROLL-DUPLICATE-IBAN-GHOST', finding_type: 'fraud_or_misstatement', exposure_type: 'confirmed_fraud', severity: 'critical', amount: 40800, evidence_refs: ['E-199'] },
+      { id: 'F2', rule_id: 'RULE-FA-DEPRECIATION-ERROR', finding_type: 'fs_error', exposure_type: 'fs_misstatement', severity: 'high', amount: 110000, evidence_refs: ['FA-1'] },
+      { id: 'F3', rule_id: 'RULE-LOW-CPI-CHANNEL-EXPOSURE', finding_type: 'operating_failure', exposure_type: 'susceptibility', severity: 'high', amount: 1079000, evidence_refs: ['CPI-1'] },
+      { id: 'F4', rule_id: 'RULE-CTR-COMMITMENT-DISCLOSURE', finding_type: 'fs_error', exposure_type: 'commitment', severity: 'high', amount: 500000, evidence_refs: ['CTR-1'] },
+      {
+        id: 'F5-BAD-FOOT',
+        rule_id: 'RULE-INV-COUNT-SHORTAGE',
+        finding_type: 'operating_failure',
+        exposure_type: 'at_risk',
+        severity: 'high',
+        amount: 100000,
+        evidence_refs: ['INV-1'],
+        decomposition_parts: [{ label: 'Part A', amount_eur: 40000, evidence_ref: 'INV-1' }],
+      },
+    ];
+    expect(validateDecompositionFoots(sampleFindings[4])).toBe(false);
+    const exp = computeCanonicalExposureBreakdown(sampleFindings);
+    expect(exp.typed.confirmed_fraud).toBe(40800);
+    expect(exp.typed.fs_misstatement).toBe(110000);
+    expect(exp.typed.susceptibility).toBe(1079000);
+    expect(exp.typed.commitment).toBe(500000);
+    expect(exp.typed.at_risk).toBe(0); // F5-BAD-FOOT blocked because decomposition failed to foot!
+    expect(exp.headline_eur).toBe(40800); // Never sums unlike types!
+
+    // 2. FS errors => NEVER CLEAN; Suspected structuring/commission => SUSPECTED_FRAUD_ESCALATE (not TRUE_FRAUD)
+    const fsOnlyRun: any = {
+      id: 'RUN-FS-ONLY',
+      findings: [{ id: 'F-FS', rule_id: 'RULE-FS-MATH-CAST', finding_type: 'fs_error', severity: 'high', amount: 172700, evidence_refs: ['FS-P2-BS'] }],
+      coordinator_report: { confirmed_finding_ids: ['F-FS'] },
+      reviews: [],
+      control_assessment: { overall_verdict: 'CLEAN' },
+    };
+    const fsDerived = deriveCanonicalVerdictAndRating(fsOnlyRun);
+    expect(fsDerived.verdict).toBe('FS_MISSTATEMENT_EXCEPTION');
+    expect(fsDerived.fraud_rating).toBe('ELEVATED_FS_MISSTATEMENT');
+
+    const caseIRun: any = {
+      id: 'RUN-CASE-I',
+      findings: [
+        { id: 'F-S', rule_id: 'RULE-CASH-STRUCTURING-AGGREGATION', finding_type: 'suspected_fraud_escalate', severity: 'critical', amount: 99600, evidence_refs: ['CB-1'] },
+        { id: 'F-C', rule_id: 'RULE-CASH-AGENT-BRIBERY-RISK', finding_type: 'suspected_fraud_escalate', severity: 'critical', amount: 48000, evidence_refs: ['CB-2'] },
+      ],
+      coordinator_report: { confirmed_finding_ids: ['F-S', 'F-C'] },
+      reviews: [],
+    };
+    const iDerived = deriveCanonicalVerdictAndRating(caseIRun);
+    expect(iDerived.verdict).toBe('SUSPECTED_FRAUD_ESCALATE');
+    expect(iDerived.fraud_rating).toBe('HIGH_SUSPECTED_ESCALATE');
+
+    const counts = computeCanonicalRunCounts(caseIRun);
+    expect(counts.confirmed).toBe(2);
+    expect(counts.registry_bots).toBe(71);
+
+    // 3. Self-Improver Failure Determination: procedural failure BLOCKS instruction patch; no record = no change
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'forse-faildet-'));
+    try {
+      const fm = new FailureDeterminationManager(path.join(tmpDir, 'failures.json'));
+      const noRecGate = fm.validateProposalEligibility('process_audit');
+      expect(noRecGate.allowed).toBe(false);
+      expect(noRecGate.code).toBe('NO_FAILURE_RECORD');
+
+      const emitted = fm.scanRunForFailures(fsOnlyRun);
+      expect(emitted.length).toBeGreaterThan(0);
+      const procRec = emitted.find((r) => r.classification === 'procedural')!;
+      expect(procRec).toBeTruthy();
+      const procGate = fm.validateProposalEligibility('final_reviewer', procRec.id);
+      expect(procGate.allowed).toBe(false);
+      expect(procGate.code).toBe('PROCEDURAL_REQUIRES_CODE_FIX');
+
+      // Lifecycle transition & metrics
+      const transitioned = fm.transitionRecord({ id: procRec.id, lifecycle_status: 'fix' });
+      expect(transitioned.lifecycle_status).toBe('fix');
+      expect(fm.getMetrics().length).toBeGreaterThan(0);
+    } finally {
       fs.rmSync(tmpDir, { recursive: true, force: true });
     }
   });

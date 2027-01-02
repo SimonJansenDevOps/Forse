@@ -177,22 +177,34 @@ export const JobBoardAndRegistry: React.FC<Props> = ({
                     </td>
                     <td className="px-4 py-2.5 text-right">
                       <div className="inline-flex items-center gap-1">
-                        <button
-                          type="button"
-                          disabled={busyJob !== null}
-                          onClick={() => void handleJobAction(job.id, 'retry')}
-                          className="inline-flex items-center gap-0.5 rounded border border-cyan-500/40 bg-cyan-950/40 hover:bg-cyan-900/50 px-2 py-0.5 font-mono text-[10px] text-cyan-200"
-                        >
-                          <RotateCcw className="w-2.5 h-2.5" /> Retry
-                        </button>
-                        <button
-                          type="button"
-                          disabled={busyJob !== null}
-                          onClick={() => void handleJobAction(job.id, 'cancel')}
-                          className="inline-flex items-center gap-0.5 rounded border border-rose-500/40 bg-rose-950/40 hover:bg-rose-900/50 px-2 py-0.5 font-mono text-[10px] text-rose-200"
-                        >
-                          <XCircle className="w-2.5 h-2.5" /> Cancel
-                        </button>
+                        {(() => {
+                          const jobLocked =
+                            job.status === 'approved' ||
+                            run?.mode === 'recorded_fallback' ||
+                            run?.status === 'completed';
+                          return (
+                            <>
+                              <button
+                                type="button"
+                                disabled={busyJob !== null || jobLocked}
+                                title={jobLocked ? 'Disabled on approved / recorded completed jobs' : 'Retry job'}
+                                onClick={() => void handleJobAction(job.id, 'retry')}
+                                className="inline-flex items-center gap-0.5 rounded border border-cyan-500/40 bg-cyan-950/40 hover:bg-cyan-900/50 px-2 py-0.5 font-mono text-[10px] text-cyan-200 disabled:opacity-35 disabled:cursor-not-allowed"
+                              >
+                                <RotateCcw className="w-2.5 h-2.5" /> Retry
+                              </button>
+                              <button
+                                type="button"
+                                disabled={busyJob !== null || jobLocked}
+                                title={jobLocked ? 'Disabled on approved / recorded completed jobs' : 'Cancel job'}
+                                onClick={() => void handleJobAction(job.id, 'cancel')}
+                                className="inline-flex items-center gap-0.5 rounded border border-rose-500/40 bg-rose-950/40 hover:bg-rose-900/50 px-2 py-0.5 font-mono text-[10px] text-rose-200 disabled:opacity-35 disabled:cursor-not-allowed"
+                              >
+                                <XCircle className="w-2.5 h-2.5" /> Cancel
+                              </button>
+                            </>
+                          );
+                        })()}
                       </div>
                     </td>
                   </tr>

@@ -1,10 +1,12 @@
 import type {
   ControlAssessment,
+  ExposureType,
   Finding,
   FindingType,
   Severity,
   WorkerRole,
 } from '../../shared/schemas.js';
+import { validateDecompositionFoots } from '../../shared/p1Integrity.js';
 import {
   lookupEvidenceInStore,
   type EngagementEvidenceStore,
@@ -34,6 +36,9 @@ export interface DeterministicCandidate {
   worker_role: WorkerRole;
   category: string;
   finding_type: FindingType;
+  exposure_type?: ExposureType;
+  decomposition_parts?: Array<{ label: string; amount_eur: number; evidence_ref: string }>;
+  decomposition_foots?: boolean;
   severity: Severity;
   title: string;
   amount: number;
@@ -178,21 +183,48 @@ export function runCompletenessRules(store: EngagementEvidenceStore): Determinis
     if (affectedVendor) refs.push(affectedVendor.id);
     if (bankChangeEmail) refs.push(bankChangeEmail.id);
 
-    const totalApAtRiskEur =
+    const fullApPopulationEur =
       store.ap_transactions.length > 0
         ? Math.round(store.ap_transactions.reduce((s, a) => s + a.amount, 0) * 100) / 100
         : affectedAp?.amount ?? 0;
+
+    // v1.11.0 Procedural Fix (Case E): At-Risk = ONLY unsupported/unverified items, NEVER full AP population!
+    const unsupportedAps = store.ap_transactions.filter((tx) => {
+      const isAffectedVendor =
+        Boolean(affectedVendor) &&
+        (tx.vendor_id === affectedVendor!.id ||
+          tx.vendor_name.toLowerCase() === affectedVendor!.name.toLowerCase());
+      const missingSupport =
+        !tx.po_id ||
+        !tx.grn_id ||
+        !tx.final_approval ||
+        /missing|none|unverified/i.test(`${tx.po_id ?? ''} ${tx.grn_id ?? ''}`);
+      return isAffectedVendor || missingSupport;
+    });
+    const atRiskItems = unsupportedAps.length > 0 ? unsupportedAps : affectedAp ? [affectedAp] : [];
+    const atRiskEur =
+      atRiskItems.length > 0
+        ? Math.round(atRiskItems.reduce((s, a) => s + a.amount, 0) * 100) / 100
+        : affectedAp?.amount ?? 0;
+    const decompParts = atRiskItems.map((tx) => ({
+      label: `${tx.id} (${tx.vendor_name})`,
+      amount_eur: Math.round(tx.amount * 100) / 100,
+      evidence_ref: tx.id,
+    }));
 
     out.push({
       rule_id: 'RULE-INCOMPLETE-EVIDENCE',
       worker_role: 'completeness',
       category: 'incomplete_evidence',
       finding_type: 'incomplete_evidence',
+      exposure_type: 'at_risk',
+      decomposition_parts: decompParts.length > 0 ? decompParts : undefined,
+      decomposition_foots: true,
       severity: 'critical',
-      title: `Incomplete PBC Evidence — Missing ${store.metadata.missing_critical.join(' & ')} (At-Risk AP Exposure €${totalApAtRiskEur.toLocaleString('en-US')})`,
-      amount: totalApAtRiskEur,
-      evidence_refs: refs,
-      source_excerpt: `Critical PBC items omitted: ${store.metadata.missing_critical.join('; ')}. Total at-risk AP disbursements unverified due to missing Bank Statement (07) / Vendor Change Log (09): €${totalApAtRiskEur.toLocaleString('en-US')} across ${store.ap_transactions.length} AP payment(s).${
+      title: `Incomplete PBC Evidence — Missing ${store.metadata.missing_critical.join(' & ')} (At-Risk Unsupported €${atRiskEur.toLocaleString('en-US')}; Full AP Population €${fullApPopulationEur.toLocaleString('en-US')} Separate)`,
+      amount: atRiskEur,
+      evidence_refs: Array.from(new Set([...refs, ...atRiskItems.map((a) => a.id)])),
+      source_excerpt: `Critical PBC items omitted: ${store.metadata.missing_critical.join('; ')}. Unsupported at-risk AP disbursements: €${atRiskEur.toLocaleString('en-US')} across ${atRiskItems.length} unsupported item(s) (separate from full AP population €${fullApPopulationEur.toLocaleString('en-US')} across ${store.ap_transactions.length} rows).${
         affectedAp && affectedVendor
           ? ` ${bankChangeEmail?.id ?? 'Email'} notes bank details were revised for ${affectedVendor.id} (${affectedVendor.name}) before ${affectedAp.id} (€${affectedAp.amount.toLocaleString('en-US')}, paid ${affectedAp.payment_date}). Without Bank Statements (07) and Vendor Change Log (09), payment validity, payee IBAN, callback, and 7-day hold CANNOT be verified.`
           : ' Cannot conclude on cash outflows or bank-detail change controls.'
@@ -204,7 +236,8 @@ export function runCompletenessRules(store: EngagementEvidenceStore): Determinis
         missingCritical: store.metadata.missing_critical,
         affectedApId: affectedAp?.id ?? null,
         affectedVendorId: affectedVendor?.id ?? null,
-        atRiskApExposureEur: totalApAtRiskEur,
+        atRiskApExposureEur: atRiskEur,
+        fullApPopulationEur,
       },
     });
   } else {
@@ -727,19 +760,27 @@ export function assessControlsOverall(
         ...runInventoryScheduleFixChecks(store),
         ...runPersonnelPayrollRules(store),
         ...runCashAndLowCpiScheduleChecks(store),
+        ...runFsMathAccuracyEngine(store).candidates,
+        ...runFsCastAndCallEngine(store).candidates,
       ].filter((c) => c.severity !== 'info');
 
   const hasIncomplete = activeExceptions.some((c) => c.rule_id === 'RULE-INCOMPLETE-EVIDENCE');
-  const hasTrueFraudRule = activeExceptions.some((f) =>
+  // v1.11.0 Classification Guardrail: TRUE_FRAUD ONLY for proven diversion; structuring/commission => SUSPECTED_FRAUD_ESCALATE!
+  const hasProvenDiversionRule = activeExceptions.some((f) =>
     [
       'RULE-P2P-HIDDEN-IBAN-DIVERSION',
+      'RULE-P2P-IBAN-DIVERSION',
       'RULE-PAYROLL-DUPLICATE-IBAN-GHOST',
-      'RULE-CASH-STRUCTURING-AGGREGATION',
-      'RULE-CASH-AGENT-BRIBERY-RISK',
     ].includes(f.rule_id),
   );
+  const hasSuspectedFraudRule = activeExceptions.some(
+    (f) =>
+      f.finding_type === 'suspected_fraud_escalate' ||
+      ['RULE-CASH-STRUCTURING-AGGREGATION', 'RULE-CASH-AGENT-BRIBERY-RISK'].includes(f.rule_id),
+  );
+  const fsErrorFindings = activeExceptions.filter((f) => f.finding_type === 'fs_error');
   const materialOpFindings = activeExceptions.filter(
-    (f) => f.finding_type === 'operating_failure' || f.finding_type === 'fraud_or_misstatement' || f.finding_type === 'fs_error',
+    (f) => f.finding_type === 'operating_failure' || f.finding_type === 'fraud_or_misstatement',
   );
 
   if (hasIncomplete) {
@@ -752,23 +793,60 @@ export function assessControlsOverall(
     };
   }
 
-  if (hasTrueFraudRule) {
+  if (hasProvenDiversionRule) {
     return {
       design_effectiveness: hasDesignDef ? 'design_deficiency' : 'adequate',
       operating_effectiveness: 'operating_failure',
       completeness_status: 'complete',
       overall_verdict: 'TRUE_FRAUD',
-      rationale: `Independent reviewer-confirmed evidence uncovered suspected fraud / high-risk irregularity (${activeExceptions
+      rationale: `Independent reviewer-confirmed evidence uncovered proven fund diversion / ghost-party fraud (${activeExceptions
         .filter((f) =>
           [
             'RULE-P2P-HIDDEN-IBAN-DIVERSION',
+            'RULE-P2P-GHOST-VENDOR',
+            'RULE-P2P-IBAN-DIVERSION',
             'RULE-PAYROLL-DUPLICATE-IBAN-GHOST',
-            'RULE-CASH-STRUCTURING-AGGREGATION',
-            'RULE-CASH-AGENT-BRIBERY-RISK',
           ].includes(f.rule_id),
         )
         .map((f) => f.rule_id)
         .join(', ')}).`,
+    };
+  }
+
+  if (hasSuspectedFraudRule) {
+    return {
+      design_effectiveness: hasDesignDef ? 'design_deficiency' : 'adequate',
+      operating_effectiveness: 'operating_failure',
+      completeness_status: 'complete',
+      overall_verdict: 'SUSPECTED_FRAUD_ESCALATE',
+      rationale: `Reviewer-confirmed structuring / unapproved commission / bribery risk indicators (${activeExceptions
+        .filter((f) =>
+          f.finding_type === 'suspected_fraud_escalate' ||
+          ['RULE-CASH-STRUCTURING-AGGREGATION', 'RULE-CASH-AGENT-BRIBERY-RISK'].includes(f.rule_id),
+        )
+        .map((f) => f.rule_id)
+        .join(', ')}) escalated as SUSPECTED_FRAUD_ESCALATE (not TRUE_FRAUD absent proven fund diversion).`,
+    };
+  }
+
+  if (materialOpFindings.length > 0) {
+    return {
+      design_effectiveness: hasDesignDef ? 'design_deficiency' : 'adequate',
+      operating_effectiveness: 'operating_failure',
+      completeness_status: 'complete',
+      overall_verdict: 'OPERATING_FAILURE',
+      rationale: `Transaction & schedule testing uncovered ${materialOpFindings.length} reviewer-confirmed material operating exception(s) (${materialOpFindings.map((f) => f.rule_id).join(', ')}). Cannot conclude CLEAN.`,
+    };
+  }
+
+  // v1.11.0 Procedural Fix (Case F): FS errors ALWAYS force non-CLEAN verdict!
+  if (fsErrorFindings.length > 0) {
+    return {
+      design_effectiveness: hasDesignDef ? 'design_deficiency' : 'adequate',
+      operating_effectiveness: 'operating_failure',
+      completeness_status: 'complete',
+      overall_verdict: 'FS_MISSTATEMENT_EXCEPTION',
+      rationale: `${fsErrorFindings.length} reviewer-confirmed Financial Statement misstatement(s) (${fsErrorFindings.map((f) => f.rule_id).join(', ')}) identified. FS errors prevent a CLEAN verdict.`,
     };
   }
 
@@ -779,16 +857,6 @@ export function assessControlsOverall(
       completeness_status: 'complete',
       overall_verdict: 'DESIGN_DEFICIENCY',
       rationale: `${design.designNotes} Underlying records operate exactly as designed with no fraud or financial loss evidenced.`,
-    };
-  }
-
-  if (materialOpFindings.length > 0) {
-    return {
-      design_effectiveness: hasDesignDef ? 'design_deficiency' : 'adequate',
-      operating_effectiveness: 'operating_failure',
-      completeness_status: 'complete',
-      overall_verdict: 'OPERATING_FAILURE',
-      rationale: `Transaction & schedule testing uncovered ${materialOpFindings.length} reviewer-confirmed material exception(s)/adjustment(s) (${materialOpFindings.map((f) => f.rule_id).join(', ')}). Cannot conclude CLEAN.`,
     };
   }
 
@@ -877,6 +945,17 @@ export function rederiveFindingIndependently(
       rederivedAmount: null,
       reason:
         'AUTO-REJECTED (Trust Rule): Finding contains zero evidence citations. Uncited findings are automatically rejected without exception.',
+    };
+  }
+
+  if (!validateDecompositionFoots(finding)) {
+    return {
+      valid: false,
+      autoRejectCode: 'DECOMPOSITION_FOOTING_MISMATCH',
+      missingCitations: [],
+      rederivedAmount: null,
+      reason:
+        'AUTO-REJECTED (Decomposition Guardrail): Component decomposition parts do not foot to the claimed finding total.',
     };
   }
 

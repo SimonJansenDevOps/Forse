@@ -1858,6 +1858,9 @@ export class AuditRunOrchestrator {
             recommendation: aiText?.recommendation || c.recommendation,
             deterministic_backed: true,
             rework_round: round,
+            exposure_type: c.exposure_type,
+            decomposition_parts: c.decomposition_parts,
+            decomposition_foots: c.decomposition_foots,
             ...buildCanonicalFindingFields({
               workerRole: job.worker_role,
               ruleCode: c.rule_id,
@@ -2329,7 +2332,9 @@ export class AuditRunOrchestrator {
       CLEAN: 'clean',
       DESIGN_DEFICIENCY: 'design_deficiency_only',
       INCOMPLETE_ESCALATE: 'incomplete_scope_limitation',
+      FS_MISSTATEMENT_EXCEPTION: 'qualified_with_exceptions',
       OPERATING_FAILURE: 'qualified_with_exceptions',
+      SUSPECTED_FRAUD_ESCALATE: 'adverse_risk_identified',
       TRUE_FRAUD: 'adverse_risk_identified',
     };
 

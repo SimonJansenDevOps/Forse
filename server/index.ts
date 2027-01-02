@@ -51,6 +51,7 @@ import { globalProviderVault } from './engine/providerVault.js';
 import { SelfImproverManager } from './engine/selfImprover.js';
 import { IdealSystemManager, STERREVELD_TYPOLOGIES } from './engine/idealSystem.js';
 import { AuditMethodologyManager } from './engine/auditMethodology.js';
+import { FailureDeterminationManager } from './engine/failureDetermination.js';
 import { InstructionBackupManager } from './engine/instructionBackups.js';
 import {
   DEFAULT_SCORECARD_WEIGHTS,
@@ -375,6 +376,9 @@ export function createApp(customStorePath?: string, appOptions?: CreateAppOption
   );
   const auditMethodologyManager = new AuditMethodologyManager(
     customStorePath ? path.join(path.dirname(customStorePath), 'audit-methodology.json') : undefined,
+  );
+  const failureManager = new FailureDeterminationManager(
+    customStorePath ? path.join(path.dirname(customStorePath), 'failure-records.json') : undefined,
   );
   const backupManager = new InstructionBackupManager(
     customStorePath ? path.dirname(customStorePath) : process.cwd(),
@@ -2104,6 +2108,46 @@ export function createApp(customStorePath?: string, appOptions?: CreateAppOption
       res.json({ ok: true, snapshot });
     } catch (err: any) {
       res.status(400).json({ error: err?.message ?? String(err), code: err?.code ?? 'OVERRIDE_ERROR' });
+    }
+  });
+
+  // ==========================================================================
+  // v1.11.0 SELF-IMPROVER FAILURE DETERMINATION (7 SIGNALS, LIFECYCLE, GATES)
+  // ==========================================================================
+
+  app.get('/api/improver/failures', (_req, res) => {
+    res.json(failureManager.getPayload());
+  });
+
+  app.post('/api/improver/failures/scan/:runId', (req, res) => {
+    const run = runs.get(req.params.runId)?.state ?? runStore.getRun(req.params.runId);
+    if (!run) {
+      res.status(404).json({ error: `Run ${req.params.runId} not found.` });
+      return;
+    }
+    const emitted = failureManager.scanRunForFailures(run);
+    res.json({ ok: true, emitted_count: emitted.length, emitted, ...failureManager.getPayload() });
+  });
+
+  app.post('/api/improver/failures/validate-proposal', (req, res) => {
+    const target_bot = String(req.body?.target_bot || '').trim();
+    const failure_record_id = typeof req.body?.failure_record_id === 'string' ? req.body.failure_record_id.trim() : undefined;
+    const gate = failureManager.validateProposalEligibility(target_bot as any, failure_record_id);
+    res.status(gate.allowed ? 200 : 400).json(gate);
+  });
+
+  app.post('/api/improver/failures/:id/transition', (req, res) => {
+    try {
+      const updated = failureManager.transitionRecord({
+        id: req.params.id,
+        classification: req.body?.classification,
+        confirmation_fp_check: req.body?.confirmation_fp_check,
+        confirmation_reason: req.body?.confirmation_reason,
+        lifecycle_status: req.body?.lifecycle_status,
+      });
+      res.json({ ok: true, record: updated, ...failureManager.getPayload() });
+    } catch (err) {
+      res.status(404).json({ error: err instanceof Error ? err.message : String(err) });
     }
   });
 

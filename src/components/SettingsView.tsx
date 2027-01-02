@@ -825,7 +825,7 @@ export const SettingsView: React.FC<Props> = ({
                   ...DEFAULT_TEST_ELEMENT_FLAGS,
                   ...(settings.test_element_flags ?? {}),
                 };
-                const checked = flags[item.key] !== false;
+                const checked = settings.show_test_elements === true && flags[item.key] !== false;
                 return (
                   <label
                     key={item.key}

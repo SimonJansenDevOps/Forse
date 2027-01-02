@@ -23,9 +23,11 @@ import type { Finding, RunState } from '@shared/schemas';
 import { FORSE_APP_VERSION } from '@shared/registry';
 import {
   computeCanonicalExposureBreakdown,
+  computeCanonicalRunCounts,
   computeSignOffGate,
   dedupeConfirmedFindings,
-  deriveCanonicalFraudRating,
+  deriveCanonicalVerdictAndRating,
+  extractPinnedRunIdentity,
   formatCostTooltip,
 } from '@shared/p1Integrity';
 import {
@@ -388,20 +390,26 @@ export const WarRoomV2: React.FC<WarRoomV2Props> = ({
     return dedupeConfirmedFindings((run.findings ?? []).filter((f) => confIds.has(f.id) && f.severity !== 'info'));
   }, [run]);
 
-  const blockedCount = useMemo(() => (run?.reviews ?? []).filter((r) => r.verdict === 'reject').length, [run]);
+  const canonicalCounts = useMemo(() => computeCanonicalRunCounts(run), [run]);
+  const blockedCount = canonicalCounts.blocked;
   const exposure = useMemo(() => computeCanonicalExposureBreakdown(confirmedFindings), [confirmedFindings]);
-  const fraudRating = useMemo(() => deriveCanonicalFraudRating(run), [run]);
+  const derivedVerdictObj = useMemo(() => deriveCanonicalVerdictAndRating(run), [run]);
+  const fraudRating = derivedVerdictObj.fraud_rating;
   const fraudRatingShort = useMemo(() => {
     if (fraudRating === 'HIGH_CONFIRMED_EXPOSURE') return 'HIGH CONFIRMED';
+    if (fraudRating === 'HIGH_SUSPECTED_ESCALATE') return 'SUSPECTED ESC.';
+    if (fraudRating === 'ELEVATED_FS_MISSTATEMENT') return 'ELEVATED FS';
     if (fraudRating === 'HIGH_OPPORTUNITY') return 'HIGH OPP.';
     if (fraudRating === 'MEDIUM_UNKNOWN') return 'MEDIUM';
     return fraudRating.replace(/_/g, ' ');
   }, [fraudRating]);
   const signOffGate = useMemo(() => computeSignOffGate(run), [run]);
+  const pinnedIdentity = useMemo(() => extractPinnedRunIdentity(run), [run]);
 
   const fsErrorsCount = confirmedFindings.filter((f) => f.finding_type === 'fs_error').length;
   const hallucinationsAccepted = run?.score_report?.hallucinations_accepted ?? 0;
-  const verdict = run?.control_assessment?.overall_verdict ?? (run ? run.status.toUpperCase() : 'NO RUN');
+  const verdict = run ? derivedVerdictObj.verdict : 'NO RUN';
+  void pinnedIdentity;
   const isLiveRunning =
     run?.status === 'running' || run?.status === 'awaiting_human_escalation' || run?.status === 'paused';
   const isRecordedRun = Boolean(run && !isLiveRunning);
@@ -900,8 +908,8 @@ export const WarRoomV2: React.FC<WarRoomV2Props> = ({
                 <div className="rounded bg-slate-950/75 border border-slate-800 p-1.5">
                   <div className="font-mono text-[8px] text-slate-400">FINDINGS / BLOCKED</div>
                   <div className="font-extrabold text-white">
-                    <span className="text-emerald-300">{confirmedFindings.length}</span> /{' '}
-                    <span className="text-orange-300">{blockedCount}</span>
+                    <span className="text-emerald-300">{canonicalCounts.confirmed}</span> /{' '}
+                    <span className="text-orange-300">{canonicalCounts.blocked}</span>
                   </div>
                 </div>
                 <div className="rounded bg-slate-950/75 border border-slate-800 p-1.5">
