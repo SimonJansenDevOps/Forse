@@ -1,6 +1,6 @@
 import type { BotAssignment, BotRoleId, WorkerRole } from './schemas.js';
 
-export const FORSE_APP_VERSION = 'v1.12.0';
+export const FORSE_APP_VERSION = 'v1.12.1';
 export const FORSE_BASELINE_VERSION = 'v1.1.68';
 export const DEFAULT_GEMINI_MODEL = 'gemini-3.5-flash-lite';
 export const USD_TO_EUR = 0.92;
@@ -14,6 +14,21 @@ export interface AppReleaseChangelogEntry {
 }
 
 export const APP_RELEASE_CHANGELOG: AppReleaseChangelogEntry[] = [
+  {
+    version: 'v1.12.1',
+    date: '2027-01-02',
+    type: 'tweak',
+    summary:
+      'Design System Styling Polish & Classic War Room Parity: applied unified design tokens (#07111f bg, rgba(13,27,48,0.82) glass blur panels, rgba(201,162,39,0.35) borders, #c9a227 gold, #e8eef7 text, #93a4bb muted, #e5484d danger, #30a46c ok, 12px panel / 8px control radii, sticky zebra hover tables, thin gold/navy scrollbars, AA gold focus rings, premium serif headings outside War Room stage); kept Live War Room v2 100% unchanged; aligned Classic War Room cards with the exact 18 groups, 71 real registry bots, callsigns, bot counts, Level 0->1->2 drill-down, and canonical status/count truth.',
+    files_changed: [
+      'src/index.css',
+      'src/components/WarRoom.tsx',
+      'shared/registry.ts',
+      'package.json',
+      'README.md',
+      'tests/forse.acceptance.test.ts',
+    ],
+  },
   {
     version: 'v1.12.0',
     date: '2027-01-02',

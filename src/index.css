@@ -3,17 +3,31 @@
 @tailwind utilities;
 
 :root {
-  --navy-950: #040915;
-  --navy-900: #071024;
-  --navy-850: #0b1732;
-  --navy-800: #102042;
-  --glass: rgba(11, 23, 50, 0.76);
-  --glass-strong: rgba(7, 15, 34, 0.94);
-  --gold: #f5c542;
-  --amber: #f59e0b;
+  /* Forse v1.12.1 Approved Design System Tokens */
+  --forse-bg: #07111f;
+  --forse-panel: rgba(13, 27, 48, 0.82);
+  --forse-border: rgba(201, 162, 39, 0.35);
+  --forse-gold: #c9a227;
+  --forse-text: #e8eef7;
+  --forse-muted: #93a4bb;
+  --forse-danger: #e5484d;
+  --forse-ok: #30a46c;
+  --forse-radius-panel: 12px;
+  --forse-radius-control: 8px;
+  --forse-shadow: 0 10px 28px rgba(2, 6, 18, 0.45);
+
+  /* Legacy aliases mapped to canonical tokens */
+  --navy-950: #050c17;
+  --navy-900: var(--forse-bg);
+  --navy-850: #0d1b30;
+  --navy-800: #132642;
+  --glass: var(--forse-panel);
+  --glass-strong: rgba(7, 17, 31, 0.94);
+  --gold: var(--forse-gold);
+  --amber: #d9a938;
   --blue: #38bdf8;
-  --green: #10b981;
-  --red: #f43f5e;
+  --green: var(--forse-ok);
+  --red: var(--forse-danger);
   --purple: #a855f7;
   --teal: #2dd4bf;
 }
@@ -23,16 +37,116 @@
   body,
   #root {
     min-height: 100%;
-    background: radial-gradient(ellipse at 50% 42%, #0e1e40 0%, #060d1f 55%, #030712 100%);
-    color: #f1f5f9;
-    font-family: 'Inter', system-ui, -apple-system, sans-serif;
+    background: radial-gradient(ellipse at 50% 35%, #0e203a 0%, var(--forse-bg) 58%, #040a14 100%);
+    color: var(--forse-text);
+    font-family: 'Inter', system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
+    font-size: 14px;
+    line-height: 1.5;
+    -webkit-font-smoothing: antialiased;
   }
+
+  /* Premium serif/display headings sparingly — NEVER touching Live War Room v2 stage */
+  main:not(:has([data-testid="warroom-v2-stage"])) h1,
+  main:not(:has([data-testid="warroom-v2-stage"])) h2 {
+    font-family: 'Georgia', 'Times New Roman', serif;
+    letter-spacing: -0.01em;
+    color: var(--forse-text);
+  }
+
+  /* Unified inputs, selects, textareas & checkboxes (outside War Room stage) */
+  input:not([type="checkbox"]):not([type="radio"]),
+  select,
+  textarea {
+    background-color: rgba(7, 17, 31, 0.9);
+    border-color: rgba(201, 162, 39, 0.32);
+    color: var(--forse-text);
+    border-radius: var(--forse-radius-control);
+  }
+
+  input[type="checkbox"],
+  input[type="radio"] {
+    accent-color: var(--forse-gold);
+  }
+
+  /* Unified gold focus ring for keyboard accessibility (AA contrast) */
+  button:focus-visible,
+  a:focus-visible,
+  input:focus-visible,
+  select:focus-visible,
+  textarea:focus-visible {
+    outline: 2px solid var(--forse-gold);
+    outline-offset: 2px;
+  }
+
+  /* Unified tables across Engagements, Evidence, Settings, Jobs, Audit Methodology (sticky header, subtle zebra, hover) */
+  table {
+    border-collapse: separate;
+    border-spacing: 0;
+  }
+
+  table thead th {
+    position: sticky;
+    top: 0;
+    z-index: 5;
+    background-color: rgba(7, 17, 31, 0.96);
+    color: var(--forse-muted);
+    border-bottom: 1px solid var(--forse-border);
+    font-size: 12px;
+  }
+
+  table tbody tr:nth-child(even) {
+    background-color: rgba(13, 27, 48, 0.38);
+  }
+
+  table tbody tr:hover {
+    background-color: rgba(201, 162, 39, 0.08);
+  }
+}
+
+/* Reusable semantic surfaces & button utility classes */
+.forse-panel {
+  background: var(--forse-panel);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  border: 1px solid var(--forse-border);
+  border-radius: var(--forse-radius-panel);
+  box-shadow: var(--forse-shadow);
+}
+
+.forse-btn-primary {
+  background-color: var(--forse-gold);
+  color: #07111f;
+  border-radius: var(--forse-radius-control);
+  font-weight: 700;
+}
+.forse-btn-primary:hover {
+  background-color: #d9b23a;
+}
+
+.forse-btn-ghost {
+  background-color: rgba(13, 27, 48, 0.72);
+  color: var(--forse-text);
+  border: 1px solid var(--forse-border);
+  border-radius: var(--forse-radius-control);
+}
+.forse-btn-ghost:hover {
+  background-color: rgba(201, 162, 39, 0.14);
+}
+
+.forse-btn-danger {
+  background-color: rgba(229, 72, 77, 0.16);
+  color: #ffd6d8;
+  border: 1px solid rgba(229, 72, 77, 0.55);
+  border-radius: var(--forse-radius-control);
+}
+.forse-btn-danger:hover {
+  background-color: rgba(229, 72, 77, 0.28);
 }
 
 .warroom-grid {
   background-image:
-    linear-gradient(rgba(56, 189, 248, 0.032) 1px, transparent 1px),
-    linear-gradient(90deg, rgba(56, 189, 248, 0.032) 1px, transparent 1px);
+    linear-gradient(rgba(201, 162, 39, 0.04) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(201, 162, 39, 0.04) 1px, transparent 1px);
   background-size: 48px 48px;
 }
 
@@ -56,8 +170,8 @@
 }
 
 @keyframes amberFlash {
-  from { box-shadow: 0 0 12px rgba(245, 158, 11, 0.35); }
-  to { box-shadow: 0 0 32px rgba(245, 158, 11, 0.95); }
+  from { box-shadow: 0 0 12px rgba(201, 162, 39, 0.35); }
+  to { box-shadow: 0 0 32px rgba(201, 162, 39, 0.92); }
 }
 
 .warroom-disagree-flash {
@@ -65,8 +179,8 @@
 }
 
 @keyframes signoffPulse {
-  0%, 100% { box-shadow: 0 0 14px rgba(245, 197, 66, 0.4); }
-  50% { box-shadow: 0 0 28px rgba(245, 197, 66, 0.88); }
+  0%, 100% { box-shadow: 0 0 14px rgba(201, 162, 39, 0.4); }
+  50% { box-shadow: 0 0 28px rgba(201, 162, 39, 0.85); }
 }
 
 .signoff-ready-pulse {
@@ -92,18 +206,18 @@
   animation: slideInCard 0.32s ease;
 }
 
-/* Custom sleek scrollbars */
+/* Thin gold/navy scrollbars */
 ::-webkit-scrollbar {
   width: 6px;
   height: 6px;
 }
 ::-webkit-scrollbar-track {
-  background: rgba(6, 13, 31, 0.7);
+  background: #07111f;
 }
 ::-webkit-scrollbar-thumb {
-  background: rgba(148, 163, 184, 0.28);
+  background: rgba(201, 162, 39, 0.32);
   border-radius: 4px;
 }
 ::-webkit-scrollbar-thumb:hover {
-  background: rgba(245, 197, 66, 0.5);
+  background: rgba(201, 162, 39, 0.68);
 }

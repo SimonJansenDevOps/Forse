@@ -1557,14 +1557,14 @@ export const WarRoom: React.FC<Props> = ({
             const pos = CLASSIC_18_RING[idx]!;
             const borderColor =
               g.status === 'FRAUD'
-                ? '#f43f5e'
+                ? '#e5484d'
                 : g.status === 'BLOCKED' || g.status === 'REJECTED'
                   ? '#f97316'
                   : g.status === 'RUNNING'
-                    ? '#f5c542'
+                    ? '#c9a227'
                     : g.active
-                      ? '#10b981'
-                      : '#334155';
+                      ? '#30a46c'
+                      : 'rgba(201,162,39,0.28)';
             return (
               <button
                 key={g.spec.id}
@@ -1572,11 +1572,12 @@ export const WarRoom: React.FC<Props> = ({
                 data-testid={`classic-group-${g.spec.index}`}
                 data-callsign={g.spec.callsign}
                 data-status={g.status}
-                aria-label={`${g.spec.callsign} ${g.spec.name} — ${g.status}`}
+                aria-label={`${g.spec.callsign} ${g.spec.name} — ${g.status}, ${g.bots.length} bots`}
                 style={{
                   left: `${pos.x}%`,
                   top: `${pos.y}%`,
                   borderColor,
+                  backgroundColor: 'rgba(13, 27, 48, 0.86)',
                 }}
                 onMouseEnter={(e) => setHoveredGroup({ group: g, ...calcHover(e.currentTarget) })}
                 onMouseLeave={() => setHoveredGroup((cur) => (cur?.group.spec.id === g.spec.id ? null : cur))}
@@ -1588,19 +1589,22 @@ export const WarRoom: React.FC<Props> = ({
                   setHoveredGroup(null);
                   setSelectedGroupId(g.spec.id);
                 }}
-                className={`absolute -translate-x-1/2 -translate-y-1/2 w-[138px] px-2 py-1.5 rounded-[12px] bg-[#0b1732]/90 border-[1.5px] backdrop-blur-md cursor-pointer z-[8] text-left transition-transform duration-150 hover:scale-105 hover:z-[15] focus:outline-none focus:ring-2 focus:ring-amber-300 ${
-                  g.active ? 'opacity-100' : 'opacity-60'
+                className={`absolute -translate-x-1/2 -translate-y-1/2 w-[144px] px-2.5 py-1.5 rounded-[12px] border-[1.5px] backdrop-blur-md shadow-[0_10px_28px_rgba(2,6,18,0.45)] cursor-pointer z-[8] text-left transition-transform duration-150 hover:scale-105 hover:z-[15] focus:outline-none focus:ring-2 focus:ring-[#c9a227] ${
+                  g.active ? 'opacity-100' : 'opacity-65'
                 }`}
               >
                 <div className="flex items-center justify-between gap-1 mb-0.5">
-                  <span className="font-mono text-[9.5px] font-black text-amber-300 shrink-0">
+                  <span className="font-mono text-[10px] font-black text-[#c9a227] shrink-0">
                     {g.spec.callsign}
                   </span>
-                  <span className="text-[9.5px] font-extrabold text-white truncate">
+                  <span className="text-[10px] font-bold text-[#e8eef7] truncate flex-1">
                     {g.spec.name}
                   </span>
+                  <span className="font-mono text-[9px] text-[#93a4bb] shrink-0">
+                    {g.bots.length}b
+                  </span>
                 </div>
-                <div className="w-full h-[20px] rounded bg-[#030814]/90 border border-slate-700/40 px-1 flex items-center">
+                <div className="w-full h-[20px] rounded-[8px] bg-[#07111f]/95 border border-[#c9a227]/20 px-1 flex items-center">
                   <GroupHeartbeatSvg
                     state={g.heartbeatState}
                     status={g.status}
@@ -1609,23 +1613,23 @@ export const WarRoom: React.FC<Props> = ({
                     className="w-full h-4"
                   />
                 </div>
-                <div className="flex items-center justify-between mt-0.5 font-mono text-[8.5px]">
+                <div className="flex items-center justify-between mt-0.5 font-mono text-[9px]">
                   <span
                     className={`font-bold uppercase ${
                       g.status === 'FRAUD'
-                        ? 'text-rose-400'
+                        ? 'text-[#e5484d]'
                         : g.status === 'BLOCKED' || g.status === 'REJECTED'
                           ? 'text-orange-300'
                           : g.status === 'RUNNING'
-                            ? 'text-amber-300'
+                            ? 'text-[#c9a227]'
                             : g.active
-                              ? 'text-emerald-300'
-                              : 'text-slate-400'
+                              ? 'text-[#30a46c]'
+                              : 'text-[#93a4bb]'
                     }`}
                   >
                     {g.status}
                   </span>
-                  <span className="text-slate-300">
+                  <span className="text-[#93a4bb]">
                     {g.totalTokens !== null ? `${g.totalTokens.toLocaleString()}t` : '—'}
                   </span>
                 </div>
