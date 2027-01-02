@@ -1,6 +1,6 @@
 import type { BotAssignment, BotRoleId, WorkerRole } from './schemas.js';
 
-export const FORSE_APP_VERSION = 'v1.9.1';
+export const FORSE_APP_VERSION = 'v1.9.2';
 export const FORSE_BASELINE_VERSION = 'v1.1.68';
 export const DEFAULT_GEMINI_MODEL = 'gemini-3.5-flash-lite';
 export const USD_TO_EUR = 0.92;
@@ -14,6 +14,24 @@ export interface AppReleaseChangelogEntry {
 }
 
 export const APP_RELEASE_CHANGELOG: AppReleaseChangelogEntry[] = [
+  {
+    version: 'v1.9.2',
+    date: '2027-01-02',
+    type: 'tweak',
+    summary:
+      'War Room v1.9.2 Exact Monolith Placer Coordinates, Layer Order & Heartbeat Stroke: applied Simon\'s exact 18 monolith sheet sprites (sheet-01..18.png extracted untouched from monoliths.webp), exact centres, widths/heights, horizontal mirroring (CF02, CO03, FR04 sprite-only), relative z-order (21..40), and per-slab face label & heartbeat centre/width/scale coordinates; enforced light beams drawn FIRST (z-10) strictly behind all monoliths (z 21..40); set standard ECG heartbeat line thickness to 2; applied exact table logo overlay (50.0%, 75.5%, 23.5% × 19.3% after scaleY(0.45) with synchronized 3.2s pulse); preserved the 3 rear screens, 8 beams, Classic War Room, audit logic, and Settings completely unchanged.',
+    files_changed: [
+      'public/monoliths/sheet-01.png..18.png',
+      'public/monoliths/monolith-01.png..18.png',
+      'shared/warRoomGroups.ts',
+      'src/components/WarRoomV2.tsx',
+      'src/components/BotGroupOverlays.tsx',
+      'shared/registry.ts',
+      'package.json',
+      'README.md',
+      'tests/forse.acceptance.test.ts',
+    ],
+  },
   {
     version: 'v1.9.1',
     date: '2027-01-02',

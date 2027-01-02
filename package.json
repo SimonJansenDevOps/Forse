@@ -1,6 +1,6 @@
 {
   "name": "forse",
-  "version": "1.9.1",
+  "version": "1.9.2",
   "private": true,
   "description": "Forse — Trustworthy Multi-Bot Audit Team powered by Gemini",
   "type": "module",

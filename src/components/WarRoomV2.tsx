@@ -454,17 +454,17 @@ export const WarRoomV2: React.FC<WarRoomV2Props> = ({
 
   return (
     <div className="relative w-full bg-[#020612] overflow-x-hidden select-none">
-      {/* §2 Synchronized In-Phase 3.2s Logo Breathing + Glow (exact same 3.2s phase as SMIL beams!) */}
+      {/* Table Logo 3.2s In-Phase Pulse over Simon's exact transform: translate(-50%,-50%) rotate(0deg) scaleY(0.45) */}
       <style>{`
         @keyframes wr2LogoBreath {
           0%, 100% {
             opacity: 0.36;
-            transform: translate(-50%, -50%) perspective(680px) rotateX(56deg) rotateZ(-4deg) scale(1.00);
+            transform: translate(-50%, -50%) rotate(0deg) scaleY(0.45) scale(1.00);
             filter: brightness(0.78) drop-shadow(0 0 6px rgba(255, 160, 32, 0.35));
           }
           50% {
             opacity: 1.00;
-            transform: translate(-50%, -50%) perspective(680px) rotateX(56deg) rotateZ(-4deg) scale(1.035);
+            transform: translate(-50%, -50%) rotate(0deg) scaleY(0.45) scale(1.035);
             filter: brightness(1.48) drop-shadow(0 0 28px rgba(255, 212, 96, 1.0));
           }
         }
@@ -474,7 +474,7 @@ export const WarRoomV2: React.FC<WarRoomV2Props> = ({
         }
         .wr2-logo-steady {
           opacity: 0.85;
-          transform: translate(-50%, -50%) perspective(680px) rotateX(56deg) rotateZ(-4deg) scale(1.01);
+          transform: translate(-50%, -50%) rotate(0deg) scaleY(0.45) scale(1.01);
           filter: brightness(1.15) drop-shadow(0 0 14px rgba(255, 190, 64, 0.75));
         }
       `}</style>
@@ -661,17 +661,23 @@ export const WarRoomV2: React.FC<WarRoomV2Props> = ({
               )}
             </svg>
 
-            {/* LAYER 6: RUNTIME TRANSPARENT FORSE LOGO AT CENTRE OF TABLE (3.2s in-phase pulse + 1.00->1.035 scale!) */}
+            {/* TABLE LOGO OVERLAY (Simon's exact values: centre 50.0%, 75.5%; width 23.5%; rendered height 19.3% after scaleY(0.45); rotate 0.0°) */}
             <div
               data-testid="warroom-v2-logo-pulse"
-              className={`absolute left-[50%] top-[78.5%] w-[18.5%] pointer-events-none z-10 flex items-center justify-center ${
+              style={{
+                left: '50.0%',
+                top: '75.5%',
+                width: '23.5%',
+                height: '42.8889%',
+              }}
+              className={`absolute pointer-events-none z-10 flex items-center justify-center ${
                 animatePulse ? 'wr2-logo-breath' : 'wr2-logo-steady'
               }`}
             >
               <img
                 src="/forse-logo-transparent.png"
                 alt="Forse Runtime Table Logo"
-                className="w-full h-auto object-contain mix-blend-screen"
+                className="w-full h-full object-fill mix-blend-screen"
                 draggable={false}
               />
             </div>
@@ -975,25 +981,21 @@ export const WarRoomV2: React.FC<WarRoomV2Props> = ({
               </button>
             </section>
 
-            {/* LAYER 3 & 4: EXACT 18 EXTRACTED TRANSPARENT MONOLITHS (§3 & §7) + GROUNDED SHADOW + FACE DISPLAY */}
+            {/* LAYER 3 & 4: EXACT 18 SIMON-PLACED MONOLITHS (exact sheet sprites, mirror, width%, height%, z, per-slab label & heartbeat centres/widths/scales) */}
             {groups.map((g) => {
               const { spec } = g;
-              const zIndex = spec.tier === 'top' ? 22 : spec.tier === 'middle' ? 24 : 26;
-              const depthFilter =
-                spec.tier === 'top'
-                  ? 'brightness(0.86)'
-                  : spec.tier === 'middle'
-                    ? 'brightness(0.94)'
-                    : 'brightness(1.0)';
-              const shadowOpacity = spec.tier === 'bottom' ? 0.85 : spec.tier === 'middle' ? 0.65 : 0.45;
+              const zIndex = 20 + spec.zOrder;
+              const shadowOpacity = spec.tier === 'bottom' ? 0.85 : spec.tier === 'middle' ? 0.65 : 0.48;
+              const hbHeightPx = Math.round(14 * (spec.heartbeatHeightScalePct / 100));
               return (
                 <button
                   key={spec.id}
                   type="button"
                   data-testid={`monolith-group-${spec.index}`}
                   data-callsign={spec.callsign}
+                  data-sprite={spec.sheetSpriteLabel}
+                  data-mirror={spec.mirror ? 'yes' : 'no'}
                   data-tier={spec.tier}
-                  data-angle={spec.angle}
                   data-status={g.status}
                   aria-label={`${spec.callsign} ${spec.name} — ${g.status}, ${g.bots.length} registry bots`}
                   onMouseEnter={(e) => setHovered({ group: g, ...computeClampedHoverPos(e.currentTarget) })}
@@ -1008,43 +1010,46 @@ export const WarRoomV2: React.FC<WarRoomV2Props> = ({
                   style={{
                     left: `${spec.xPct}%`,
                     top: `${spec.yPct}%`,
+                    width: `${spec.widthPct}%`,
                     height: `${spec.heightPct}%`,
                     zIndex,
-                    transform: 'translate(-50%, -50%)',
-                    filter: g.active ? depthFilter : 'brightness(0.68) saturate(0.75)',
+                    transform: `translate(-50%, -50%) rotate(${spec.rotateDeg}deg)`,
+                    filter: g.active ? undefined : 'brightness(0.66) saturate(0.72)',
                   }}
                   className={`absolute bg-transparent border-0 p-0 cursor-pointer focus:outline-none group ${
-                    g.active ? 'opacity-100' : 'opacity-78 hover:opacity-100'
+                    g.active ? 'opacity-100' : 'opacity-76 hover:opacity-100'
                   }`}
                 >
-                  {/* §3.3 Grounding contact shadow + faint warm tier glow pool aligned to base slope (NOT a foot/plinth!) */}
+                  {/* Soft contact shadow / warm reflected floor glow under base (NOT a foot/plinth) */}
                   <div
                     aria-hidden="true"
                     style={{
                       opacity: shadowOpacity,
-                      transform: `skewY(${spec.faceSkewDeg}deg)`,
                       background:
                         'radial-gradient(ellipse at center, rgba(0,0,0,0.92) 0%, rgba(255,165,45,0.22) 55%, rgba(0,0,0,0) 78%)',
                     }}
-                    className="absolute -bottom-[6%] left-[4%] right-[4%] h-[14%] rounded-full pointer-events-none blur-[2px]"
+                    className="absolute -bottom-[5%] left-[6%] right-[6%] h-[12%] rounded-full pointer-events-none blur-[2px]"
                   />
 
-                  {/* Extracted Transparent Monolith PNG (exact angle class + §7 base slope, natural aspect ratio!) */}
+                  {/* Extracted Sheet Sprite PNG — mirrored horizontally ONLY when spec.mirror is true (never mirrors text!) */}
                   <img
                     src={spec.monolithImage}
-                    alt={`${spec.name} monolith`}
-                    className="relative h-full w-auto block pointer-events-none select-none"
+                    alt={`${spec.name} monolith (${spec.sheetSpriteLabel})`}
+                    style={spec.mirror ? { transform: 'scaleX(-1)' } : undefined}
+                    className="relative w-full h-full object-fill block pointer-events-none select-none"
                     draggable={false}
                   />
 
-                  {/* Runtime Face Display strictly inside monolith black glass face, sloped parallel to §7 base */}
+                  {/* EXACT PER-MONOLITH LABEL BLOCK (callsign + short group name, centred on Simon's exact labelCenterX/Y & labelWidthPct) */}
                   <div
                     style={{
-                      transform: `skewY(${spec.faceSkewDeg}deg)`,
+                      left: `${spec.labelCenterX}%`,
+                      top: `${spec.labelCenterY}%`,
+                      width: `${spec.labelWidthPct}%`,
+                      transform: `translate(-50%, -50%) scale(${spec.labelTextScalePct / 100})`,
                     }}
-                    className="absolute inset-x-[15%] inset-y-[12%] flex flex-col items-center justify-between text-center pointer-events-none overflow-hidden"
+                    className="absolute flex flex-col items-center justify-center text-center pointer-events-none overflow-hidden"
                   >
-                    {/* Callsign */}
                     <span
                       className={`font-mono text-[8px] font-black tracking-wider leading-none ${
                         g.status === 'FRAUD'
@@ -1056,26 +1061,32 @@ export const WarRoomV2: React.FC<WarRoomV2Props> = ({
                     >
                       {spec.callsign}
                     </span>
-
-                    {/* Short Group Name (max 2 lines) */}
-                    <span className="text-[7px] font-bold text-slate-100 leading-[1.06] whitespace-pre-line line-clamp-2 px-0.5">
+                    <span className="text-[6.8px] font-bold text-slate-100 leading-[1.06] whitespace-pre-line line-clamp-2 mt-0.5 w-full">
                       {spec.shortName}
                     </span>
+                  </div>
 
-                    {/* Runtime Animated Heartbeat */}
-                    <div className="w-[90%]">
+                  {/* EXACT PER-MONOLITH HEARTBEAT + STATUS + TOKENS BLOCK (centred on Simon's exact heartbeatCenterX/Y & heartbeatWidthPct) */}
+                  <div
+                    style={{
+                      left: `${spec.heartbeatCenterX}%`,
+                      top: `${spec.heartbeatCenterY}%`,
+                      width: `${spec.heartbeatWidthPct}%`,
+                      transform: 'translate(-50%, -50%)',
+                    }}
+                    className="absolute flex flex-col items-center justify-center text-center pointer-events-none overflow-hidden"
+                  >
+                    <div className="w-full" style={{ height: `${hbHeightPx}px` }}>
                       <GroupHeartbeatSvg
                         state={g.heartbeatState}
                         status={g.status}
                         tokensPerSec={g.tokensPerSec}
                         animate={animatePulse}
-                        className="w-full h-3"
+                        className="w-full h-full"
                       />
                     </div>
-
-                    {/* Status Text (never colour-only!) */}
                     <span
-                      className={`font-mono text-[6.8px] font-extrabold tracking-tight leading-none ${
+                      className={`font-mono text-[6.5px] font-extrabold tracking-tight leading-none mt-0.5 ${
                         g.status === 'FRAUD'
                           ? 'text-rose-400'
                           : g.status === 'BLOCKED' || g.status === 'REJECTED'
@@ -1089,9 +1100,7 @@ export const WarRoomV2: React.FC<WarRoomV2Props> = ({
                     >
                       {g.status}
                     </span>
-
-                    {/* Real Token / Tool count (or —) */}
-                    <span className="font-mono text-[6.2px] text-cyan-200/90 leading-none truncate w-full">
+                    <span className="font-mono text-[5.8px] text-cyan-200/90 leading-none truncate w-full mt-0.5">
                       {fmtCompactTok(g.totalTokens)}
                       {g.toolCalls !== null ? `·${g.toolCalls}c` : ''}
                     </span>

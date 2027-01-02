@@ -56,8 +56,8 @@ export const GroupHeartbeatSvg: React.FC<{
         d={path}
         fill="none"
         stroke={stroke}
-        strokeWidth={state === 'flat' ? 1.0 : 1.9}
-        strokeOpacity={state === 'flat' ? 0.45 : 0.96}
+        strokeWidth={2}
+        strokeOpacity={state === 'flat' ? 0.5 : 0.98}
         strokeLinecap="round"
         strokeLinejoin="round"
         strokeDasharray={animate && state !== 'flat' ? '72' : undefined}
