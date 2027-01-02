@@ -252,9 +252,16 @@ export default function App() {
             } catch {
               lastId = null;
             }
+            // Select the last session that was actually run (most recent last_modified with a run),
+            // falling back to localStorage last opened, then seeded fraud engagement
+            const sessionsWithRuns = list
+              .filter((s) => Boolean(s.latest_run_id))
+              .sort((a, b) => Date.parse(b.last_modified || '') - Date.parse(a.last_modified || ''));
+            const lastRunSession = sessionsWithRuns[0] ?? null;
             const returningMatch = lastId ? list.find((s) => s.set_id === lastId) : null;
-            setIsReturningUser(Boolean(returningMatch));
+            setIsReturningUser(Boolean(lastRunSession || returningMatch));
             const startupSession =
+              lastRunSession ??
               returningMatch ??
               list.find((s) => s.set_id === 'set-6-hidden-iban-fraud') ??
               list.find((s) => /fraud/i.test(String(s.verdict || s.name || ''))) ??

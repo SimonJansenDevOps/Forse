@@ -1,6 +1,6 @@
 import type { BotAssignment, BotRoleId, WorkerRole } from './schemas.js';
 
-export const FORSE_APP_VERSION = 'v1.13.0';
+export const FORSE_APP_VERSION = 'v1.13.1';
 export const FORSE_BASELINE_VERSION = 'v1.1.68';
 export const DEFAULT_GEMINI_MODEL = 'gemini-3.5-flash-lite';
 export const USD_TO_EUR = 0.92;
@@ -14,6 +14,22 @@ export interface AppReleaseChangelogEntry {
 }
 
 export const APP_RELEASE_CHANGELOG: AppReleaseChangelogEntry[] = [
+  {
+    version: 'v1.13.1',
+    date: '2027-01-02',
+    type: 'tweak',
+    summary:
+      'Cinematic Landing Video Playback, Preloader, Transitions, On-Demand Story & War Room Morph: added media-src \'self\' blob: to Express CSP; built Forse Logo in-memory asset preloader (fetches all 10 .mp4 clips + 6 .webp images into Blob URLs before starting cinematics for zero buffering delay); implemented double-buffered <video> playback chaining real scene clips and 2s transition videos (transition1-2..4-5, rewind-2s) via onEnded; hid story/narrative presentation card by default so it opens only on clicking the Story button; added smooth 950ms scale/dissolve morph from Scene 5 directly into the living War Room with the most recently run session pre-selected.',
+    files_changed: [
+      'server/index.ts',
+      'src/components/LandingScrollView.tsx',
+      'src/App.tsx',
+      'shared/registry.ts',
+      'package.json',
+      'README.md',
+      'tests/forse.acceptance.test.ts',
+    ],
+  },
   {
     version: 'v1.13.0',
     date: '2027-01-02',
