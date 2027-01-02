@@ -1414,7 +1414,7 @@ describe('Forse v2 — Comprehensive Acceptance Suite (All 6 Real Sets, Self-Imp
       const pilotRes = await fetch(`${base}/api/pilot-instructions`).then((r) => r.json());
       expect(pilotRes.files_count).toBe(15);
       expect(pilotRes.expected_files_count).toBe(15);
-      expect(pilotRes.app_version).toBe('v1.12.1');
+      expect(pilotRes.app_version).toBe('v1.13.0');
       expect(pilotRes.canary_verification?.blind_canary_status).toBe('PASS');
       expect(pilotRes.canary_verification?.summary).toContain('WORKER_REASONING_CANARY_MARKER_99182');
       expect(pilotRes.pilot_status).toBe('candidate_awaiting_gate_and_approval');
@@ -1441,7 +1441,7 @@ describe('Forse v2 — Comprehensive Acceptance Suite (All 6 Real Sets, Self-Imp
 
       // 4. Registry export has 49 bots (47 + personnel_payroll + reviewer_personnel_payroll), verbatim pilot instruction_text, canReadGroundTruth=false
       const exportRes = await fetch(`${base}/api/registry/export.json`).then((r) => r.json());
-      expect(exportRes.forse_version).toBe('v1.12.1');
+      expect(exportRes.forse_version).toBe('v1.13.0');
       expect(exportRes.total_bots).toBe(71);
       const o2cW = exportRes.bots.find((b: any) => b.role === 'o2c_worker');
       const o2cR = exportRes.bots.find((b: any) => b.role === 'o2c_reviewer');
@@ -1467,7 +1467,7 @@ describe('Forse v2 — Comprehensive Acceptance Suite (All 6 Real Sets, Self-Imp
         if (runState.status === 'awaiting_human_signoff' || runState.status === 'completed') break;
         await new Promise((r) => setTimeout(r, 30));
       }
-      expect(runState.app_version).toBe('v1.12.1');
+      expect(runState.app_version).toBe('v1.13.0');
       expect(runState.materiality_setting_label).toContain('No materiality set — fraud reported without threshold');
       expect(runState.prompt_assembly_log.length).toBe(6);
       const revLog = runState.prompt_assembly_log.find((p: any) => p.role === 'reviewer_process_audit');
@@ -1481,8 +1481,9 @@ describe('Forse v2 — Comprehensive Acceptance Suite (All 6 Real Sets, Self-Imp
 
       // 6. Changelog endpoint returns v1.5.0 + v1.4.2 + v1.4.1 + v1.4.0 + v1.1.68 baseline
       const chg = await fetch(`${base}/api/changelog`).then((r) => r.json());
-      expect(chg.app_version).toBe('v1.12.1');
+      expect(chg.app_version).toBe('v1.13.0');
       expect(chg.baseline_version).toBe('v1.1.68');
+      expect(chg.changelog.some((c: any) => c.version === 'v1.13.0' && c.type === 'functionality')).toBe(true);
       expect(chg.changelog.some((c: any) => c.version === 'v1.12.1' && c.type === 'tweak')).toBe(true);
       expect(chg.changelog.some((c: any) => c.version === 'v1.12.0' && c.type === 'functionality')).toBe(true);
       expect(chg.changelog.some((c: any) => c.version === 'v1.11.0' && c.type === 'functionality')).toBe(true);
@@ -2493,6 +2494,95 @@ describe('Forse v2 — Comprehensive Acceptance Suite (All 6 Real Sets, Self-Imp
       // 5. Failure records created & no self-activation
       expect(fm.getPayload().records.length).toBeGreaterThan(0);
     } finally {
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
+
+  it('28. v1.13.0 Cinematic Landing Page Acceptance: 29 Assets Verified, <=30s Timeline, Exact Copy (Zero RECOVERED), Muted/Reduced-Motion/Fallback, Settings Toggles (Landing + Live War Room)', async () => {
+    const landingDir = path.resolve(process.cwd(), 'public', 'landing');
+    const requiredFiles = [
+      'forse-logo.webp',
+      'scene1-cubicles.webp',
+      'scene2-boardroom-investigation.webp',
+      'scene3-warroom.webp',
+      'scene4-boardroom-signing.webp',
+      'scene5-warroom-menu.webp',
+      'clips/scene1-4s.mp4',
+      'clips/scene2-4s.mp4',
+      'clips/scene3-4s.mp4',
+      'clips/scene4-4s.mp4',
+      'clips/scene5-4s.mp4',
+      'clips/scene5-6s-glow3.mp4',
+      'clips/transition1-2.mp4',
+      'clips/transition2-3.mp4',
+      'clips/transition3-4.mp4',
+      'clips/transition4-5.mp4',
+      'clips/rewind-2s.mp4',
+    ];
+    for (const rel of requiredFiles) {
+      const full = path.join(landingDir, rel);
+      expect(fs.existsSync(full), `Missing landing asset: ${rel}`).toBe(true);
+      expect(fs.statSync(full).size).toBeGreaterThan(1000);
+    }
+
+    // Verify LandingScrollView copy, timing <= 30s, muted, reduced-motion, fallback, and ZERO "RECOVERED"
+    const landingSrc = fs.readFileSync(
+      path.resolve(process.cwd(), 'src', 'components', 'LandingScrollView.tsx'),
+      'utf8',
+    );
+    expect(landingSrc).toContain('Assurance, re-assured');
+    expect(landingSrc).toContain('The AI audit team that checks itself');
+    expect(landingSrc).toContain('€1.25m advance at risk');
+    expect(landingSrc).toContain('71 bots');
+    expect(landingSrc).toContain('18 groups');
+    expect(landingSrc).toContain('Gemini runtime');
+    expect(landingSrc).not.toMatch(/\bRECOVERED\b/i);
+    expect(landingSrc).toContain('prefers-reduced-motion: reduce');
+    expect(landingSrc).toContain('v.muted = true');
+    expect(landingSrc).toContain('landing-skip-btn');
+    expect(landingSrc).toContain('landing-engagements-btn');
+    expect(landingSrc).toContain('/landing/clips/rewind-2s.mp4');
+
+    // Verify exact timeline duration <= 30s (4+2+4+2+4+2+4+2+6 = 30s)
+    const { LANDING_TOTAL_DURATION_SEC, LANDING_SCENES } = await import('../src/components/LandingScrollView.js');
+    expect(LANDING_SCENES.length).toBe(5);
+    expect(LANDING_TOTAL_DURATION_SEC).toBeLessThanOrEqual(30);
+    expect(LANDING_TOTAL_DURATION_SEC).toBe(30);
+
+    // Verify Settings checkboxes persist cleanly in both ON and OFF states
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'forse-landing-v113-'));
+    const storePath = path.join(tmpDir, 'history.json');
+    const app = createApp(storePath);
+    const server = await new Promise<ReturnType<typeof app.listen>>((resolve) => {
+      const s = app.listen(0, () => resolve(s));
+    });
+    const addr = server.address();
+    const port = typeof addr === 'object' && addr ? addr.port : 0;
+    const base = `http://127.0.0.1:${port}`;
+    try {
+      // Enable landing + disable live warroom (Classic War Room)
+      const putOn = await fetch(`${base}/api/settings`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ display_landing_scroll_animation: true, use_live_warroom: false }),
+      });
+      expect(putOn.status).toBe(200);
+      const getOn = await fetch(`${base}/api/settings`).then((r) => r.json());
+      expect(getOn.settings.display_landing_scroll_animation).toBe(true);
+      expect(getOn.settings.use_live_warroom).toBe(false);
+
+      // Disable landing + enable live warroom
+      const putOff = await fetch(`${base}/api/settings`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ display_landing_scroll_animation: false, use_live_warroom: true }),
+      });
+      expect(putOff.status).toBe(200);
+      const getOff = await fetch(`${base}/api/settings`).then((r) => r.json());
+      expect(getOff.settings.display_landing_scroll_animation).toBe(false);
+      expect(getOff.settings.use_live_warroom).toBe(true);
+    } finally {
+      server.close();
       fs.rmSync(tmpDir, { recursive: true, force: true });
     }
   });

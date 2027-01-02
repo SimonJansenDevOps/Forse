@@ -45,6 +45,7 @@ import { FsHealthAndFraudView } from './components/FsHealthAndFraudView';
 import { HistoryAndBatchView } from './components/HistoryAndBatchView';
 import { InventoryAuditView } from './components/InventoryAuditView';
 import { JobBoardAndRegistry } from './components/JobBoardAndRegistry';
+import { LandingScrollView } from './components/LandingScrollView';
 import { LowCpiCashAndRightsView } from './components/LowCpiCashAndRightsView';
 import { ReviewGateAndImproverView } from './components/ReviewGateAndImproverView';
 import { SettingsView, type SettingsTabId } from './components/SettingsView';
@@ -87,6 +88,7 @@ const DEFAULT_SETTINGS: AppSettings = {
 export default function App() {
   const [activeTab, setActiveTab] = useState<TabId>('warroom');
   const [showLandingIntro, setShowLandingIntro] = useState<boolean>(false);
+  const [isReturningUser, setIsReturningUser] = useState<boolean>(false);
   const [settingsTab, setSettingsTab] = useState<SettingsTabId>('providers');
   const [toolsOpen, setToolsOpen] = useState(false);
   const [rerunConfirmOpen, setRerunConfirmOpen] = useState(false);
@@ -250,8 +252,10 @@ export default function App() {
             } catch {
               lastId = null;
             }
+            const returningMatch = lastId ? list.find((s) => s.set_id === lastId) : null;
+            setIsReturningUser(Boolean(returningMatch));
             const startupSession =
-              (lastId ? list.find((s) => s.set_id === lastId) : null) ??
+              returningMatch ??
               list.find((s) => s.set_id === 'set-6-hidden-iban-fraud') ??
               list.find((s) => /fraud/i.test(String(s.verdict || s.name || ''))) ??
               list[0];
@@ -915,36 +919,22 @@ export default function App() {
         </div>
       )}
 
-      {/* §11 OPTIONAL STARTUP LANDING SCROLL ANIMATION (only shown when Settings checkbox is checked!) */}
+      {/* OPTIONAL STARTUP LANDING SCROLL ANIMATION (only shown when Settings checkbox is checked!) */}
       {showLandingIntro && (
-        <div
-          data-testid="startup-landing-intro"
-          className="fixed inset-0 z-[120] bg-[#020612]/96 backdrop-blur-xl flex flex-col items-center justify-center p-6 text-center space-y-5"
-        >
-          <img
-            src="/forse-logo-transparent.png"
-            alt="Forse Logo"
-            className="w-32 h-32 object-contain animate-pulse"
-          />
-          <div className="space-y-2 max-w-lg">
-            <div className="font-mono text-xs tracking-[0.28em] uppercase text-amber-300">
-              FORSE {FORSE_APP_VERSION} · ASSURANCE, RE-ASSURED
-            </div>
-            <h1 className="text-3xl font-extrabold text-white tracking-tight">
-              The AI audit team that checks itself.
-            </h1>
-            <p className="text-xs text-slate-300">
-              18 specialist monolith groups · 49 real registry bots · blind reviewer isolation · human sign-off gate.
-            </p>
-          </div>
-          <button
-            type="button"
-            onClick={() => setShowLandingIntro(false)}
-            className="rounded-xl bg-amber-400 hover:bg-amber-300 px-6 py-2.5 text-xs font-extrabold text-slate-950 shadow-[0_0_24px_rgba(245,197,66,0.45)]"
-          >
-            Enter {useLiveWarRoom ? 'Live War Room' : 'War Room'} →
-          </button>
-        </div>
+        <LandingScrollView
+          useLiveWarRoom={useLiveWarRoom}
+          isReturningUser={isReturningUser}
+          activeEngagementName={activeName}
+          onEnterWorkspace={() => {
+            setShowLandingIntro(false);
+            setActiveTab('warroom');
+          }}
+          onOpenEngagements={() => {
+            setShowLandingIntro(false);
+            setActiveTab('engagements');
+          }}
+          onSkip={() => setShowLandingIntro(false)}
+        />
       )}
 
       {/* MAIN WORKSPACE (§11: single War Room route controlled by Settings -> Runtime -> Use live warroom) */}

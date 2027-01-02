@@ -1,6 +1,6 @@
 import type { BotAssignment, BotRoleId, WorkerRole } from './schemas.js';
 
-export const FORSE_APP_VERSION = 'v1.12.1';
+export const FORSE_APP_VERSION = 'v1.13.0';
 export const FORSE_BASELINE_VERSION = 'v1.1.68';
 export const DEFAULT_GEMINI_MODEL = 'gemini-3.5-flash-lite';
 export const USD_TO_EUR = 0.92;
@@ -14,6 +14,22 @@ export interface AppReleaseChangelogEntry {
 }
 
 export const APP_RELEASE_CHANGELOG: AppReleaseChangelogEntry[] = [
+  {
+    version: 'v1.13.0',
+    date: '2027-01-02',
+    type: 'functionality',
+    summary:
+      'Cinematic Scrolling Landing Page & Startup Flow: extracted all 29 assets from forse-landing-assets.zip into public/landing/ (5 stills, 4s/6s/original scene clips, 2s transitions, 2s rewind, transparent logo); built LandingScrollView with scroll-driven + auto-play 5-scene story (<= 30s exact: 4s scenes 1–4 + 2s transitions + 6s Scene 5 glow3, optional 2s rewind on loop), Skip button, progress bar, muted/no autoplay audio, prefers-reduced-motion static stills, lazy video loading with poster stills and automatic still fallback on error, responsive desktop/mobile crop with zero CLS; exact copy ("Forse", "Assurance, re-assured", "The AI audit team that checks itself", "€1.25m advance at risk" — never RECOVERED, "71 bots", "18 groups", "Gemini runtime"); wired Settings checkboxes (display_landing_scroll_animation, use_live_warroom) and judge seeded-fraud vs returning-user startup routing with bottom Engagements entry.',
+    files_changed: [
+      'public/landing/* (29 extracted landing assets)',
+      'src/components/LandingScrollView.tsx',
+      'src/App.tsx',
+      'shared/registry.ts',
+      'package.json',
+      'README.md',
+      'tests/forse.acceptance.test.ts',
+    ],
+  },
   {
     version: 'v1.12.1',
     date: '2027-01-02',
