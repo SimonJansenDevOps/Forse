@@ -4,13 +4,13 @@
 
 - **Live Application:** [https://forse.volundstudio.com](https://forse.volundstudio.com)
 - **Public Repository:** [https://github.com/SimonJansenDevOps/Forse](https://github.com/SimonJansenDevOps/Forse)
-- **Current Release:** `v1.9.2`
+- **Current Release:** `v1.10.0`
 
 ---
 
 ## What Forse Does
 
-Forse is a multi-bot assurance and internal-control verification platform built around a live **War Room** instead of a static dashboard. Rather than trusting a single LLM prompt, Forse separates work across **49 specialized roles** with strict **Builder vs. Blind Checker** isolation:
+Forse is a multi-bot assurance and internal-control verification platform built around a live **War Room** instead of a static dashboard. Rather than trusting a single LLM prompt, Forse separates work across **71 specialized roles** (18 grouped monoliths) with strict **Builder vs. Blind Checker** isolation:
 
 1. **Layer 1 — Team Leader & Confirmation Bot (Challenge Loop):** Inspects uploaded engagement evidence, determines the Sterreveld company typology, detects which audit cycles are present (skipping absent cycles with stated reasons), and proposes optional scoping/materiality values. The Confirmation Bot independently challenges every decision; two-round splits halt execution for mandatory human escalation.
 2. **Layer 2 — Cycle Benchmarks (Ideal System):** Verbatim structured cycle instructions (P2P, O2C, Inventory & Manufacturing, Personnel & Payroll, Cash & Low-CPI, Consolidation & Cut-Off) governed by immutable **Layer 1 Core Guardrails (`G1–G11`)**.

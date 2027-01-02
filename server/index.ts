@@ -50,6 +50,7 @@ import {
 import { globalProviderVault } from './engine/providerVault.js';
 import { SelfImproverManager } from './engine/selfImprover.js';
 import { IdealSystemManager, STERREVELD_TYPOLOGIES } from './engine/idealSystem.js';
+import { AuditMethodologyManager } from './engine/auditMethodology.js';
 import { InstructionBackupManager } from './engine/instructionBackups.js';
 import {
   DEFAULT_SCORECARD_WEIGHTS,
@@ -371,6 +372,9 @@ export function createApp(customStorePath?: string, appOptions?: CreateAppOption
   const improverManager = new SelfImproverManager();
   const idealSystemManager = new IdealSystemManager(
     customStorePath ? path.join(path.dirname(customStorePath), 'ideal-system.json') : undefined,
+  );
+  const auditMethodologyManager = new AuditMethodologyManager(
+    customStorePath ? path.join(path.dirname(customStorePath), 'audit-methodology.json') : undefined,
   );
   const backupManager = new InstructionBackupManager(
     customStorePath ? path.dirname(customStorePath) : process.cwd(),
@@ -2038,6 +2042,69 @@ export function createApp(customStorePath?: string, appOptions?: CreateAppOption
     const actor = String(req.body?.actor || 'User').trim() || 'User';
     idealSystemManager.resetRiskProfiles(actor);
     res.json({ ok: true, ...idealSystemManager.getState(), typologies: STERREVELD_TYPOLOGIES });
+  });
+
+  // ==========================================================================
+  // CANONICAL v4 AUDIT METHODOLOGY (20 CYCLES, 12x20 MATRIX, R01-R50, D14/D15)
+  // ==========================================================================
+
+  app.get('/api/audit-methodology', (_req, res) => {
+    res.json(auditMethodologyManager.getPayload());
+  });
+
+  app.put('/api/audit-methodology/risk-level', (req, res) => {
+    try {
+      const risk_id = String(req.body?.risk_id || '').trim();
+      const new_level = req.body?.new_level;
+      const actor = String(req.body?.actor || 'User').trim() || 'User';
+      const reason = String(req.body?.reason || '').trim();
+      if (!risk_id || !['mandatory', 'default', 'optional'].includes(new_level)) {
+        res.status(400).json({ error: 'Valid risk_id and new_level (mandatory|default|optional) are required.' });
+        return;
+      }
+      const payload = auditMethodologyManager.updateRiskLevel({ risk_id, new_level, actor, reason });
+      res.json({ ok: true, ...payload });
+    } catch (err) {
+      res.status(400).json({ error: err instanceof Error ? err.message : String(err) });
+    }
+  });
+
+  app.post('/api/audit-methodology/reset', (req, res) => {
+    const actor = String(req.body?.actor || 'User').trim() || 'User';
+    const payload = auditMethodologyManager.resetToDefaults(actor);
+    res.json({ ok: true, ...payload });
+  });
+
+  app.get('/api/audit-methodology/snapshot/:engagementId', (req, res) => {
+    const typology = typeof req.query.typology === 'string' ? req.query.typology : null;
+    const snapshot = auditMethodologyManager.pinSnapshotForEngagement(req.params.engagementId, typology);
+    res.json({ ok: true, snapshot });
+  });
+
+  app.post('/api/audit-methodology/engagement-override', (req, res) => {
+    try {
+      const engagement_id = String(req.body?.engagement_id || '').trim();
+      const risk_id = String(req.body?.risk_id || '').trim();
+      const disposition = req.body?.disposition;
+      const reason = String(req.body?.reason || '').trim();
+      const actor = String(req.body?.actor || 'User').trim() || 'User';
+      const typology_id = typeof req.body?.typology_id === 'string' ? req.body.typology_id : null;
+      if (!engagement_id || !risk_id || !['applicable', 'not_applicable', 'applicable_immaterial'].includes(disposition)) {
+        res.status(400).json({ error: 'Valid engagement_id, risk_id, and disposition are required.' });
+        return;
+      }
+      const snapshot = auditMethodologyManager.applyEngagementOverride({
+        engagement_id,
+        risk_id,
+        disposition,
+        reason,
+        actor,
+        typology_id,
+      });
+      res.json({ ok: true, snapshot });
+    } catch (err: any) {
+      res.status(400).json({ error: err?.message ?? String(err), code: err?.code ?? 'OVERRIDE_ERROR' });
+    }
   });
 
   // ==========================================================================

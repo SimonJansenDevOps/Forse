@@ -1,6 +1,6 @@
 import type { BotAssignment, BotRoleId, WorkerRole } from './schemas.js';
 
-export const FORSE_APP_VERSION = 'v1.9.2';
+export const FORSE_APP_VERSION = 'v1.10.0';
 export const FORSE_BASELINE_VERSION = 'v1.1.68';
 export const DEFAULT_GEMINI_MODEL = 'gemini-3.5-flash-lite';
 export const USD_TO_EUR = 0.92;
@@ -14,6 +14,35 @@ export interface AppReleaseChangelogEntry {
 }
 
 export const APP_RELEASE_CHANGELOG: AppReleaseChangelogEntry[] = [
+  {
+    version: 'v1.10.0',
+    date: '2027-01-02',
+    type: 'functionality',
+    summary:
+      'Canonical v4 Cycles (20), 12×20 Risk Matrix, 50 Risks (R01–R50), 71-Bot Registry (11+11 Tier 1+2 Conditional Bots), Audit Methodology Settings & War Room New 18 Groups / L0→L1→L2 Drill-Down / Face-Anchored Labels / Soft Beam Pulse: implemented 20 canonical cycles (RJ/NRJ/CLOSE always applicable without presence test; 9 minimum-expected with cited FS element presence & Confirmation challenge; 8 conditional), 12 canonical Starreveld typologies, exact 12×20 C/E/S/— matrix, and R01–R50 risks in Settings > Audit Methodology (mandatory locked at engagement, snapshot pinned, override rationale logged, reset & change log); added 22 verbatim conditional bot/reviewer files (template v2.0, registry 49→71, groups 18); enriched all findings with 5 canonical fields (dependency_tags, typology_id, cycle_id, control_ids, ideal_sod_refs); remapped 18 War Room monoliths to new groups (DP01=16, RW01=16, RO01=16, BP01 moved to 86%,47%) with Level 0→1→2 drill-down; fixed monolith label/heartbeat offsets via per-sprite front-face rect anchoring + slab-scaled fonts; softened 8 beams pulse to match screen frames/logo (warm gold #ffc44d, 0.26→0.98, 3.2s, zero white-hot core).',
+    files_changed: [
+      'FORSE-CYCLES-CANONICAL-v4.md',
+      'bot-instructions/*.md (22 new v2.0 files)',
+      'shared/canonicalV4.ts',
+      'shared/schemas.ts',
+      'shared/registry.ts',
+      'shared/warRoomGroups.ts',
+      'server/engine/cycleDetector.ts',
+      'server/engine/auditMethodology.ts',
+      'server/engine/instructionFiles.ts',
+      'server/engine/botInstructionsExport.ts',
+      'server/engine/orchestrator.ts',
+      'server/engine/sterreveldTypology.ts',
+      'server/index.ts',
+      'src/components/AuditMethodologyPanel.tsx',
+      'src/components/SettingsView.tsx',
+      'src/components/BotGroupOverlays.tsx',
+      'src/components/WarRoomV2.tsx',
+      'package.json',
+      'README.md',
+      'tests/forse.acceptance.test.ts',
+    ],
+  },
   {
     version: 'v1.9.2',
     date: '2027-01-02',
@@ -638,7 +667,99 @@ const WORKER_DEFS: Array<{
       'Evaluates all-info fraud susceptibility, clearly separates susceptibility/deficiency/operating failure/confirmed fraud, and traces financial impact of known fraud elements.',
     tools: ['fraud_triangle_evaluator', 'known_fraud_impact_tracer'],
   },
+  // Canonical v4 Tier 1 + Tier 2 Detail Process Workers (11 new workers -> 71 total bots)
+  {
+    role: 'fixed_assets_audit',
+    displayName: 'Fixed Assets Worker',
+    description:
+      'Existence, ownership, valuation, depreciation, disposals, and impairment of tangible fixed assets (PPE; bot-instructions/fixed-assets.md v2.0).',
+    tools: ['fa_register_reconciler', 'depreciation_recalculator', 'impairment_scanner'],
+  },
+  {
+    role: 'loans_audit',
+    displayName: 'Loans & Financing Worker',
+    description:
+      'Completeness, classification, interest recalculation, debt covenants, and collateral disclosures for loans and borrowings (FIN; bot-instructions/loans.md v2.0).',
+    tools: ['loan_schedule_reconciler', 'covenant_headroom_checker', 'interest_recalculator'],
+  },
+  {
+    role: 'tax_audit',
+    displayName: 'Tax Worker',
+    description:
+      'Current corporate income tax, deferred tax assets/liabilities, VAT/BTW reconciliations, and tax disclosures (TAX; bot-instructions/tax.md v2.0).',
+    tools: ['tax_reconciliation_engine', 'vat_turnover_tie', 'deferred_tax_checker'],
+  },
+  {
+    role: 'equity_audit',
+    displayName: 'Equity Worker',
+    description:
+      'Share capital, reserves roll-forward, retained earnings, dividend legality, and shareholder resolutions (EQ; bot-instructions/equity.md v2.0).',
+    tools: ['equity_rollforward_engine', 'dividend_legality_checker'],
+  },
+  {
+    role: 'provisions_audit',
+    displayName: 'Provisions & Estimates Worker',
+    description:
+      'Estimation methods, completeness, retrospective review, and contingent liability disclosures for provisions (PROV; bot-instructions/provisions.md v2.0).',
+    tools: ['provision_rollforward_engine', 'retrospective_estimate_checker'],
+  },
+  {
+    role: 'leases_audit',
+    displayName: 'Leases Worker',
+    description:
+      'Lease classification, ROU asset and lease liability schedules, incremental borrowing rate, and lease disclosures (LEASE; bot-instructions/leases.md v2.0).',
+    tools: ['lease_schedule_recalculator', 'rou_liability_tie'],
+  },
+  {
+    role: 'related_parties_audit',
+    displayName: 'Related Parties Worker',
+    description:
+      'Related-party completeness, arm\'s-length terms, director loans, intercompany balances, and disclosures (RP; bot-instructions/related-parties.md v2.0).',
+    tools: ['related_party_scanner', 'ic_elimination_checker'],
+  },
+  {
+    role: 'investment_audit',
+    displayName: 'Investment Worker',
+    description:
+      'Participations, securities, loans granted, valuation/impairment, and investment income completeness (INVST; bot-instructions/investment.md v2.0).',
+    tools: ['investment_register_tie', 'fair_value_impairment_checker'],
+  },
+  {
+    role: 'intangible_assets_audit',
+    displayName: 'Intangible Assets Worker',
+    description:
+      'Goodwill, capitalised R&D, software/licences recognition criteria, amortisation, and impairment testing (INTANG; bot-instructions/intangible-assets.md v2.0).',
+    tools: ['intangible_capitalisation_checker', 'amortisation_recalculator'],
+  },
+  {
+    role: 'other_expenses_audit',
+    displayName: 'Other Expenses Worker',
+    description:
+      'Non-PO operating/overhead expenses completeness, cut-off, accruals, and unusual vendor/period spikes excluding PAY and P2P (OPEX; bot-instructions/other-expenses.md v2.0).',
+    tools: ['opex_analytical_scanner', 'accrual_cutoff_checker'],
+  },
+  {
+    role: 'close_reporting_audit',
+    displayName: 'Close & Reporting Worker',
+    description:
+      'Financial close checklist integrity, late/post-close journals, cut-off, subsequent events, going-concern consistency, and disclosure completeness (CLOSE; bot-instructions/close-reporting.md v2.0).',
+    tools: ['close_checklist_verifier', 'cutoff_subsequent_events_scanner', 'disclosure_consistency_checker'],
+  },
 ];
+
+const CONDITIONAL_V4_WORKER_ROLES = new Set<WorkerRole>([
+  'fixed_assets_audit',
+  'loans_audit',
+  'tax_audit',
+  'equity_audit',
+  'provisions_audit',
+  'leases_audit',
+  'related_parties_audit',
+  'investment_audit',
+  'intangible_assets_audit',
+  'other_expenses_audit',
+  'close_reporting_audit',
+]);
 
 export function createDefaultRegistry(modelOverride?: string): BotAssignment[] {
   const model = modelOverride || DEFAULT_GEMINI_MODEL;
@@ -714,7 +835,7 @@ export function createDefaultRegistry(modelOverride?: string): BotAssignment[] {
         canEscalateToHuman: false,
       },
       softCostNoticeUsd: null,
-      instructionVersion: 'v1.0',
+      instructionVersion: CONDITIONAL_V4_WORKER_ROLES.has(w.role) ? 'v2.0' : 'v1.0',
     });
   }
 
@@ -743,7 +864,7 @@ export function createDefaultRegistry(modelOverride?: string): BotAssignment[] {
         canEscalateToHuman: false,
       },
       softCostNoticeUsd: null,
-      instructionVersion: 'v1.0',
+      instructionVersion: CONDITIONAL_V4_WORKER_ROLES.has(w.role) ? 'v2.0' : 'v1.0',
     });
   }
 

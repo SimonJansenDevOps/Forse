@@ -5,6 +5,10 @@ import {
   getReviewerForWorker,
 } from '../../shared/registry.js';
 import { computeDeduplicatedExposureEur } from '../../shared/p1Integrity.js';
+import {
+  buildCanonicalFindingFields,
+  mapLegacyTypologyToCanonical,
+} from '../../shared/canonicalV4.js';
 import { globalPilotLoader } from './pilotInstructions.js';
 import type {
   BotAssignment,
@@ -792,6 +796,13 @@ export class AuditRunOrchestrator {
         recommendation: input.rationale,
         deterministic_backed: true,
         rework_round: 0,
+        ...buildCanonicalFindingFields({
+          workerRole: 'process_audit',
+          ruleCode: 'RULE-HUMAN-MISSED-FINDING',
+          category: 'human_missed_finding',
+          title: input.title,
+          typologyId: mapLegacyTypologyToCanonical(this.state.typology_assessment?.typology_id),
+        }),
       });
       this.state.reviews.push({
         id: `REV-HUM-${Date.now().toString(36)}`,
@@ -1545,10 +1556,26 @@ export class AuditRunOrchestrator {
 
     const disabledSet = new Set<WorkerRole>(this.state.options.disabledWorkerRoles ?? []);
     const enabledWorker = (role: WorkerRole) => !disabledSet.has(role);
+    const cycleAliasMap: Record<string, string[]> = {
+      p2p: ['P2P'],
+      o2c: ['O2C'],
+      je: ['RJ', 'NRJ'],
+      consolidation: ['RP'],
+      cash_bank: ['CASH'],
+      loans_borrowings: ['FIN'],
+      contracts: ['CTR'],
+      fs: ['CLOSE'],
+      inventory_manufacturing: ['INV', 'MFG'],
+      payroll_employees: ['PAY'],
+    };
     const cyclePresent = (cycleId: string) => {
       if (this.state.detected_cycles.length === 0) return true;
-      const found = this.state.detected_cycles.find((c) => c.cycle_id === cycleId);
-      return found ? found.present : true;
+      const targets = cycleAliasMap[cycleId] ?? [cycleId.toUpperCase()];
+      const matches = this.state.detected_cycles.filter(
+        (c) => targets.includes(c.cycle_id) || targets.includes(c.canonical_code ?? ''),
+      );
+      if (matches.length === 0) return true;
+      return matches.some((m) => m.present);
     };
     const scope = this.state.options.processScope;
     const isSelected = (procKey: string) =>
@@ -1710,12 +1737,13 @@ export class AuditRunOrchestrator {
 
     await runWave(wave1);
     await runWave(wave2);
-    const hasFs = this.state.detected_cycles.find((c) => c.cycle_id === 'fs')?.present ?? true;
-    const hasO2c = this.state.detected_cycles.find((c) => c.cycle_id === 'o2c')?.present ?? true;
-    const hasP2p = this.state.detected_cycles.find((c) => c.cycle_id === 'p2p')?.present ?? true;
-    const hasCash = this.state.detected_cycles.find((c) => c.cycle_id === 'cash_bank')?.present ?? true;
-    const hasInv =
-      this.state.detected_cycles.find((c) => c.cycle_id === 'inventory_manufacturing')?.present ?? true;
+    const hasFs = Boolean(this.store.draft_fs) || this.state.detected_cycles.some((c) => c.cycle_id === 'CLOSE' && c.present);
+    const hasO2c = this.state.detected_cycles.some((c) => c.cycle_id === 'O2C' && c.present);
+    const hasP2p = this.state.detected_cycles.some((c) => c.cycle_id === 'P2P' && c.present);
+    const hasCash = this.state.detected_cycles.some((c) => c.cycle_id === 'CASH' && c.present);
+    const hasInv = this.state.detected_cycles.some(
+      (c) => (c.cycle_id === 'INV' || c.cycle_id === 'MFG') && c.present,
+    );
 
     this.state.fs_health_report = hasFs ? buildFullFsHealthReport(this.store, true) : null;
     this.state.low_cpi_sales_report = hasO2c ? runLowCpiSalesEngine(this.store).report : null;
@@ -1830,6 +1858,13 @@ export class AuditRunOrchestrator {
             recommendation: aiText?.recommendation || c.recommendation,
             deterministic_backed: true,
             rework_round: round,
+            ...buildCanonicalFindingFields({
+              workerRole: job.worker_role,
+              ruleCode: c.rule_id,
+              category: c.finding_type || c.category,
+              title: aiText?.title || c.title,
+              typologyId: mapLegacyTypologyToCanonical(this.state.typology_assessment?.typology_id),
+            }),
           };
           this.state.findings.push(finding);
           submittedFindings.push(finding);
@@ -1868,6 +1903,13 @@ export class AuditRunOrchestrator {
             recommendation: 'Benchmark freight tariffs.',
             deterministic_backed: false,
             rework_round: round,
+            ...buildCanonicalFindingFields({
+              workerRole: job.worker_role,
+              ruleCode: 'RULE-AI-UNVERIFIED-GUESS',
+              category: 'speculative_overbilling',
+              title: 'Speculative Freight Rate Variance (Uncited Hypothesis)',
+              typologyId: mapLegacyTypologyToCanonical(this.state.typology_assessment?.typology_id),
+            }),
           };
           this.state.findings.push(weakClaim);
           submittedFindings.push(weakClaim);

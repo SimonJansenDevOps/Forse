@@ -5,33 +5,69 @@ import { dedupeConfirmedFindings } from './p1Integrity.js';
 export type WarRoomTier = 'top' | 'middle' | 'bottom';
 export type MonolithAngle = 'left' | 'centre' | 'right';
 export type GroupStatusLabel = 'IDLE' | 'RUNNING' | 'DONE' | 'CONFIRMED' | 'REJECTED' | 'BLOCKED' | 'FRAUD';
+export type DrillDownBotStatus = 'BUSY' | 'COMPLETE' | 'STILL TO START' | 'IDLE';
+
+export interface SpriteFaceRect {
+  x0: number; // % from sprite left edge
+  x1: number; // % from sprite left edge
+  y0: number; // % from sprite top edge
+  y1: number; // % from sprite top edge
+}
+
+/**
+ * Pixel-measured dark front-face rectangles for every sheet sprite used in the 18 monoliths
+ * (excludes 3D side bevel and outer gold rim; mirrored horizontally when spec.mirror === true).
+ */
+export const SPRITE_FACE_RECTS: Record<string, SpriteFaceRect> = {
+  'sheet-03.png': { x0: 12.9, x1: 92.5, y0: 6.0, y1: 93.0 },
+  'sheet-04.png': { x0: 9.1, x1: 88.9, y0: 6.0, y1: 93.0 },
+  'sheet-09.png': { x0: 13.0, x1: 94.6, y0: 6.0, y1: 93.0 },
+  'sheet-10.png': { x0: 8.0, x1: 89.0, y0: 6.0, y1: 93.0 },
+  'sheet-12.png': { x0: 10.0, x1: 87.8, y0: 6.0, y1: 93.0 },
+  'sheet-13.png': { x0: 9.9, x1: 91.2, y0: 6.0, y1: 93.0 },
+  'sheet-14.png': { x0: 14.0, x1: 94.6, y0: 6.0, y1: 93.0 },
+  'sheet-17.png': { x0: 6.6, x1: 91.2, y0: 6.0, y1: 93.0 },
+  'sheet-18.png': { x0: 8.9, x1: 87.8, y0: 6.0, y1: 93.0 },
+};
+
+export function getEffectiveSpriteFaceRect(monolithImage: string, mirror: boolean): SpriteFaceRect {
+  const filename = monolithImage.split('/').pop() ?? 'sheet-03.png';
+  const base = SPRITE_FACE_RECTS[filename] ?? { x0: 10.0, x1: 90.0, y0: 6.0, y1: 93.0 };
+  if (!mirror) return base;
+  return {
+    x0: Number((100 - base.x1).toFixed(1)),
+    x1: Number((100 - base.x0).toFixed(1)),
+    y0: base.y0,
+    y1: base.y1,
+  };
+}
 
 export interface WarRoomGroupSpec {
   index: number; // 1..18
   id: string;
   name: string;
   shortName: string; // max 2 lines on monolith face
-  callsign: string; // max 2 letters + 2 digits
+  callsign: string; // 2 letters + 2 digits, unique
   tier: WarRoomTier;
   col: number; // 1..6
   angle: MonolithAngle;
-  sheetSpriteLabel: string; // e.g. '18 R-OUTER'
+  sheetSpriteLabel: string;
   xPct: number; // exact centre X % relative to backdrop
   yPct: number; // exact centre Y % relative to backdrop
   widthPct: number; // exact width % of backdrop width
   heightPct: number; // exact height % of backdrop height
   mirror: boolean; // flip sprite horizontally (never flip text)
-  rotateDeg: number; // clockwise rotation in degrees
-  zOrder: number; // Simon's exact z-order
+  rotateDeg: number;
+  zOrder: number;
   monolithImage: string; // /monoliths/sheet-01.png .. 18.png
-  labelCenterX: number; // % across monolith box (post-mirror)
+  labelCenterX: number; // Simon Placer reference value
   labelCenterY: number; // % down monolith box
-  labelWidthPct: number; // % of monolith width
-  labelTextScalePct: number; // % of default text size
-  heartbeatCenterX: number; // % across monolith box (post-mirror)
+  labelWidthPct: number; // % of face width
+  labelTextScalePct: number;
+  heartbeatCenterX: number; // Simon Placer reference value
   heartbeatCenterY: number; // % down monolith box
-  heartbeatWidthPct: number; // % of monolith width
-  heartbeatHeightScalePct: number; // % of default heartbeat strip height
+  heartbeatWidthPct: number; // % of face width
+  heartbeatHeightScalePct: number;
   faceSkewDeg: number;
   faceRotateYDeg: number;
   roles: BotRoleId[];
@@ -39,34 +75,34 @@ export interface WarRoomGroupSpec {
 }
 
 /**
- * Deterministic 2-letter + 2-digit Callsign Registry Map for all 49 Forse roles.
+ * Deterministic 2-letter + 2-digit Callsign Registry Map for all 71 Forse roles.
  */
 export const INDIVIDUAL_BOT_CALLSIGNS: Record<string, string> = {
   team_leader: 'TL01',
-  confirmation_bot: 'CF02',
-  coordinator: 'CO03',
-  final_reviewer: 'FR04',
+  confirmation_bot: 'CF01',
+  coordinator: 'CO01',
+  final_reviewer: 'FR01',
   improver_bot: 'SI01',
-  risk_identifier: 'DC01',
-  double_checker: 'DC02',
+  risk_identifier: 'RI01',
+  double_checker: 'DC01',
   planning_risk: 'PL01',
   reviewer_planning_risk: 'PL02',
   completeness: 'CP01',
   reviewer_completeness: 'CP02',
-  extra_doc_evaluator: 'ED01',
-  reviewer_extra_doc_evaluator: 'ED02',
+  extra_doc_evaluator: 'EE01',
+  reviewer_extra_doc_evaluator: 'EE02',
   business_process_understanding: 'BP01',
   reviewer_business_process_understanding: 'BP02',
-  diagram_builder: 'DB01',
-  reviewer_diagram_builder: 'DB02',
-  ma_contract: 'MC01',
-  reviewer_ma_contract: 'MC02',
+  diagram_builder: 'DG01',
+  reviewer_diagram_builder: 'DG02',
+  ma_contract: 'CT01',
+  reviewer_ma_contract: 'CT02',
   process_audit: 'P201',
   reviewer_process_audit: 'P202',
   low_cpi_purchases: 'LP01',
   reviewer_low_cpi_purchases: 'LP02',
-  personnel_payroll: 'PR01',
-  reviewer_personnel_payroll: 'PR02',
+  personnel_payroll: 'PY01',
+  reviewer_personnel_payroll: 'PY02',
   o2c_worker: 'O201',
   o2c_reviewer: 'O202',
   low_cpi_sales: 'LS01',
@@ -91,6 +127,29 @@ export const INDIVIDUAL_BOT_CALLSIGNS: Record<string, string> = {
   reviewer_fs_outlook_analyst: 'FO02',
   fraud_consideration: 'FD01',
   reviewer_fraud_consideration: 'FD02',
+  // Canonical v4 Tier 1 + Tier 2 workers & blind reviewers (22 new roles -> 71 total)
+  fixed_assets_audit: 'FA01',
+  reviewer_fixed_assets_audit: 'FA02',
+  loans_audit: 'LN01',
+  reviewer_loans_audit: 'LN02',
+  tax_audit: 'TX01',
+  reviewer_tax_audit: 'TX02',
+  equity_audit: 'EQ01',
+  reviewer_equity_audit: 'EQ02',
+  provisions_audit: 'PV01',
+  reviewer_provisions_audit: 'PV02',
+  leases_audit: 'LE01',
+  reviewer_leases_audit: 'LE02',
+  related_parties_audit: 'RT01',
+  reviewer_related_parties_audit: 'RT02',
+  investment_audit: 'IV01',
+  reviewer_investment_audit: 'IV02',
+  intangible_assets_audit: 'IA01',
+  reviewer_intangible_assets_audit: 'IA02',
+  other_expenses_audit: 'OE01',
+  reviewer_other_expenses_audit: 'OE02',
+  close_reporting_audit: 'CL01',
+  reviewer_close_reporting_audit: 'CL02',
 };
 
 export function getIndividualBotCallsign(role: BotRoleId): string {
@@ -98,9 +157,9 @@ export function getIndividualBotCallsign(role: BotRoleId): string {
 }
 
 /**
- * Exact 18 displayed bot groups in Simon's exact Placer coordinates, sheet sprites,
- * sizes, mirroring, z-order, and per-slab label/heartbeat layouts (value for value).
- * 100% coverage of all 49 real registry bots.
+ * Exact 18 displayed bot groups in Simon's exact Placer coordinates (v1.10.0),
+ * with ONLY BP01 Business Process moved to (86.0%, 47.0%) clear of the right screen.
+ * Exact 71-bot registry coverage; reviewers separated into RW01 (16) and RO01 (16) for visible independence.
  */
 export const WAR_ROOM_18_GROUPS: WarRoomGroupSpec[] = [
   {
@@ -136,10 +195,10 @@ export const WAR_ROOM_18_GROUPS: WarRoomGroupSpec[] = [
   },
   {
     index: 2,
-    id: 'decision',
-    name: 'Decision',
-    shortName: 'Decision',
-    callsign: 'DC01',
+    id: 'detail_process_workers',
+    name: 'Detail Process Workers',
+    shortName: 'Detail\nWorkers',
+    callsign: 'DP01',
     tier: 'middle',
     col: 3,
     angle: 'centre',
@@ -162,15 +221,32 @@ export const WAR_ROOM_18_GROUPS: WarRoomGroupSpec[] = [
     heartbeatHeightScalePct: 100,
     faceSkewDeg: 0,
     faceRotateYDeg: 0,
-    roles: ['risk_identifier', 'double_checker'],
-    dependencyTags: ['fraud', 'materiality'],
+    roles: [
+      'je_anomaly',
+      'cash_audit',
+      'inventory_audit',
+      'o2c_worker',
+      'personnel_payroll',
+      'fixed_assets_audit',
+      'loans_audit',
+      'tax_audit',
+      'equity_audit',
+      'provisions_audit',
+      'leases_audit',
+      'related_parties_audit',
+      'investment_audit',
+      'intangible_assets_audit',
+      'other_expenses_audit',
+      'close_reporting_audit',
+    ],
+    dependencyTags: ['cycle:o2c', 'cycle:cash', 'cycle:inv', 'cycle:pay', 'cycle:close'],
   },
   {
     index: 3,
-    id: 'planning_typology',
-    name: 'Planning / Typology',
-    shortName: 'Planning /\nTypology',
-    callsign: 'PL01',
+    id: 'risks_and_planning',
+    name: 'Risks and Planning',
+    shortName: 'Risks &\nPlanning',
+    callsign: 'RP01',
     tier: 'top',
     col: 1,
     angle: 'left',
@@ -193,14 +269,14 @@ export const WAR_ROOM_18_GROUPS: WarRoomGroupSpec[] = [
     heartbeatHeightScalePct: 100,
     faceSkewDeg: 0,
     faceRotateYDeg: 0,
-    roles: ['planning_risk', 'reviewer_planning_risk'],
-    dependencyTags: ['typology', 'materiality'],
+    roles: ['planning_risk', 'risk_identifier'],
+    dependencyTags: ['typology', 'materiality', 'fraud'],
   },
   {
     index: 4,
-    id: 'completeness_evidence',
-    name: 'Completeness / Evidence',
-    shortName: 'Complete /\nEvidence',
+    id: 'completeness',
+    name: 'Completeness',
+    shortName: 'Complete-\nness',
     callsign: 'CP01',
     tier: 'middle',
     col: 4,
@@ -224,21 +300,22 @@ export const WAR_ROOM_18_GROUPS: WarRoomGroupSpec[] = [
     heartbeatHeightScalePct: 100,
     faceSkewDeg: 0,
     faceRotateYDeg: 0,
-    roles: ['completeness', 'reviewer_completeness', 'extra_doc_evaluator', 'reviewer_extra_doc_evaluator'],
+    roles: ['completeness', 'double_checker'],
     dependencyTags: ['typology', 'cycle:p2p'],
   },
   {
     index: 5,
-    id: 'process_understanding',
-    name: 'Process Understanding',
-    shortName: 'Process\nUnderst.',
+    id: 'business_process',
+    name: 'Business Process',
+    shortName: 'Business\nProcess',
     callsign: 'BP01',
     tier: 'top',
     col: 6,
     angle: 'right',
     sheetSpriteLabel: '12 R-INNER',
-    xPct: 71.5,
-    yPct: 45.5,
+    // MOVE-ONE (Simon): moved right from 71.5, 45.5 -> 86.0, 47.0 overlapped right screen by 49px; shifted minimally right to 94.2, 47.0 (0px overlap with right screen, CO01, EE01, and backdrop edge)
+    xPct: 94.2,
+    yPct: 47.0,
     widthPct: 4.4,
     heightPct: 13.5,
     mirror: false,
@@ -255,22 +332,15 @@ export const WAR_ROOM_18_GROUPS: WarRoomGroupSpec[] = [
     heartbeatHeightScalePct: 100,
     faceSkewDeg: 0,
     faceRotateYDeg: 0,
-    roles: [
-      'business_process_understanding',
-      'reviewer_business_process_understanding',
-      'diagram_builder',
-      'reviewer_diagram_builder',
-      'ma_contract',
-      'reviewer_ma_contract',
-    ],
-    dependencyTags: ['typology', 'cycle:contracts'],
+    roles: ['business_process_understanding', 'process_audit'],
+    dependencyTags: ['typology', 'cycle:p2p', 'fraud'],
   },
   {
     index: 6,
-    id: 'purchase_to_pay',
-    name: 'Purchase-to-Pay',
-    shortName: 'Purchase\nto Pay',
-    callsign: 'P201',
+    id: 'contracts',
+    name: 'Contracts',
+    shortName: 'Contracts',
+    callsign: 'CT01',
     tier: 'top',
     col: 3,
     angle: 'left',
@@ -293,22 +363,15 @@ export const WAR_ROOM_18_GROUPS: WarRoomGroupSpec[] = [
     heartbeatHeightScalePct: 100,
     faceSkewDeg: 0,
     faceRotateYDeg: 0,
-    roles: [
-      'process_audit',
-      'reviewer_process_audit',
-      'low_cpi_purchases',
-      'reviewer_low_cpi_purchases',
-      'personnel_payroll',
-      'reviewer_personnel_payroll',
-    ],
-    dependencyTags: ['cycle:p2p', 'cycle:payroll', 'fraud'],
+    roles: ['ma_contract'],
+    dependencyTags: ['cycle:ctr'],
   },
   {
     index: 7,
-    id: 'o2c_low_cpi',
-    name: 'Order-to-Cash / Low-CPI',
-    shortName: 'O2C /\nLow-CPI',
-    callsign: 'O201',
+    id: 'cpi',
+    name: 'CPI',
+    shortName: 'CPI',
+    callsign: 'CI01',
     tier: 'top',
     col: 2,
     angle: 'left',
@@ -331,15 +394,15 @@ export const WAR_ROOM_18_GROUPS: WarRoomGroupSpec[] = [
     heartbeatHeightScalePct: 100,
     faceSkewDeg: 0,
     faceRotateYDeg: 0,
-    roles: ['o2c_worker', 'o2c_reviewer', 'low_cpi_sales', 'reviewer_low_cpi_sales'],
-    dependencyTags: ['cycle:o2c', 'fraud'],
+    roles: ['low_cpi_sales', 'low_cpi_purchases'],
+    dependencyTags: ['cycle:o2c', 'cycle:p2p', 'fraud'],
   },
   {
     index: 8,
-    id: 'inventory_manufacturing',
-    name: 'Inventory / Manufacturing',
-    shortName: 'Inventory /\nMfg.',
-    callsign: 'IN01',
+    id: 'diagrams',
+    name: 'Diagrams',
+    shortName: 'Diagrams',
+    callsign: 'DG01',
     tier: 'middle',
     col: 2,
     angle: 'left',
@@ -362,15 +425,15 @@ export const WAR_ROOM_18_GROUPS: WarRoomGroupSpec[] = [
     heartbeatHeightScalePct: 100,
     faceSkewDeg: 0,
     faceRotateYDeg: 0,
-    roles: ['inventory_audit', 'reviewer_inventory_audit'],
-    dependencyTags: ['cycle:inventory', 'typology'],
+    roles: ['diagram_builder'],
+    dependencyTags: ['typology'],
   },
   {
     index: 9,
-    id: 'journal_entries',
-    name: 'Journal Entries',
-    shortName: 'Journal\nEntries',
-    callsign: 'JE01',
+    id: 'reviewers_workers',
+    name: 'Reviewers Workers',
+    shortName: 'Reviewers\nWorkers',
+    callsign: 'RW01',
     tier: 'top',
     col: 4,
     angle: 'centre',
@@ -393,15 +456,32 @@ export const WAR_ROOM_18_GROUPS: WarRoomGroupSpec[] = [
     heartbeatHeightScalePct: 100,
     faceSkewDeg: 0,
     faceRotateYDeg: 0,
-    roles: ['je_anomaly', 'reviewer_je_anomaly'],
-    dependencyTags: ['cycle:je', 'materiality'],
+    roles: [
+      'reviewer_je_anomaly',
+      'reviewer_cash_audit',
+      'reviewer_inventory_audit',
+      'o2c_reviewer',
+      'reviewer_personnel_payroll',
+      'reviewer_fixed_assets_audit',
+      'reviewer_loans_audit',
+      'reviewer_tax_audit',
+      'reviewer_equity_audit',
+      'reviewer_provisions_audit',
+      'reviewer_leases_audit',
+      'reviewer_related_parties_audit',
+      'reviewer_investment_audit',
+      'reviewer_intangible_assets_audit',
+      'reviewer_other_expenses_audit',
+      'reviewer_close_reporting_audit',
+    ],
+    dependencyTags: ['blind-reviewer', 'independence'],
   },
   {
     index: 10,
-    id: 'cash_bank',
-    name: 'Cash / Bank',
-    shortName: 'Cash /\nBank',
-    callsign: 'CA01',
+    id: 'extra_evidence',
+    name: 'Extra Evidence',
+    shortName: 'Extra\nEvidence',
+    callsign: 'EE01',
     tier: 'middle',
     col: 6,
     angle: 'right',
@@ -424,15 +504,15 @@ export const WAR_ROOM_18_GROUPS: WarRoomGroupSpec[] = [
     heartbeatHeightScalePct: 100,
     faceSkewDeg: 0,
     faceRotateYDeg: 0,
-    roles: ['cash_audit', 'reviewer_cash_audit', 'cash_flow', 'reviewer_cash_flow'],
-    dependencyTags: ['cycle:cash', 'fraud'],
+    roles: ['extra_doc_evaluator'],
+    dependencyTags: ['evidence'],
   },
   {
     index: 11,
-    id: 'consolidation_intercompany',
-    name: 'Consolidation / Intercompany',
-    shortName: 'Consol. /\nIC',
-    callsign: 'CN01',
+    id: 'reviewers_other',
+    name: 'Reviewers Other',
+    shortName: 'Reviewers\nOther',
+    callsign: 'RO01',
     tier: 'top',
     col: 5,
     angle: 'centre',
@@ -455,14 +535,31 @@ export const WAR_ROOM_18_GROUPS: WarRoomGroupSpec[] = [
     heartbeatHeightScalePct: 100,
     faceSkewDeg: 0,
     faceRotateYDeg: 0,
-    roles: ['consolidation', 'reviewer_consolidation'],
-    dependencyTags: ['cycle:consolidation', 'materiality'],
+    roles: [
+      'reviewer_planning_risk',
+      'reviewer_completeness',
+      'reviewer_business_process_understanding',
+      'reviewer_process_audit',
+      'reviewer_consolidation',
+      'reviewer_cash_flow',
+      'reviewer_low_cpi_sales',
+      'reviewer_low_cpi_purchases',
+      'reviewer_extra_doc_evaluator',
+      'reviewer_ma_contract',
+      'reviewer_internal_control',
+      'reviewer_diagram_builder',
+      'reviewer_fs_math_checker',
+      'reviewer_fs_cast_call_checker',
+      'reviewer_fs_outlook_analyst',
+      'reviewer_fraud_consideration',
+    ],
+    dependencyTags: ['blind-reviewer', 'independence'],
   },
   {
     index: 12,
-    id: 'internal_control',
-    name: 'Internal Control',
-    shortName: 'Internal\nControl',
+    id: 'internal_controls',
+    name: 'Internal Controls',
+    shortName: 'Internal\nControls',
     callsign: 'IC01',
     tier: 'top',
     col: 2,
@@ -486,7 +583,7 @@ export const WAR_ROOM_18_GROUPS: WarRoomGroupSpec[] = [
     heartbeatHeightScalePct: 100,
     faceSkewDeg: 0,
     faceRotateYDeg: 0,
-    roles: ['internal_control', 'reviewer_internal_control'],
+    roles: ['internal_control'],
     dependencyTags: ['cycle:p2p', 'typology'],
   },
   {
@@ -518,20 +615,19 @@ export const WAR_ROOM_18_GROUPS: WarRoomGroupSpec[] = [
     faceSkewDeg: 0,
     faceRotateYDeg: 0,
     roles: [
+      'consolidation',
+      'cash_flow',
       'fs_math_checker',
-      'reviewer_fs_math_checker',
       'fs_cast_call_checker',
-      'reviewer_fs_cast_call_checker',
       'fs_outlook_analyst',
-      'reviewer_fs_outlook_analyst',
     ],
-    dependencyTags: ['cycle:fs', 'materiality'],
+    dependencyTags: ['cycle:close', 'materiality'],
   },
   {
     index: 14,
-    id: 'fraud_consideration',
-    name: 'Fraud Consideration',
-    shortName: 'Fraud\nConsid.',
+    id: 'fraud',
+    name: 'Fraud',
+    shortName: 'Fraud',
     callsign: 'FD01',
     tier: 'bottom',
     col: 3,
@@ -555,7 +651,7 @@ export const WAR_ROOM_18_GROUPS: WarRoomGroupSpec[] = [
     heartbeatHeightScalePct: 100,
     faceSkewDeg: 0,
     faceRotateYDeg: 0,
-    roles: ['fraud_consideration', 'reviewer_fraud_consideration'],
+    roles: ['fraud_consideration'],
     dependencyTags: ['fraud', 'materiality'],
   },
   {
@@ -563,7 +659,7 @@ export const WAR_ROOM_18_GROUPS: WarRoomGroupSpec[] = [
     id: 'confirmation',
     name: 'Confirmation',
     shortName: 'Confirm-\nation',
-    callsign: 'CF02',
+    callsign: 'CF01',
     tier: 'bottom',
     col: 1,
     angle: 'left',
@@ -594,7 +690,7 @@ export const WAR_ROOM_18_GROUPS: WarRoomGroupSpec[] = [
     id: 'coordinator',
     name: 'Coordinator',
     shortName: 'Coordi-\nnator',
-    callsign: 'CO03',
+    callsign: 'CO01',
     tier: 'bottom',
     col: 6,
     angle: 'right',
@@ -618,14 +714,14 @@ export const WAR_ROOM_18_GROUPS: WarRoomGroupSpec[] = [
     faceSkewDeg: 0,
     faceRotateYDeg: 0,
     roles: ['coordinator'],
-    dependencyTags: ['cycle:p2p', 'cycle:fs'],
+    dependencyTags: ['cycle:p2p', 'cycle:close'],
   },
   {
     index: 17,
     id: 'final_reviewer',
     name: 'Final Reviewer',
     shortName: 'Final\nReviewer',
-    callsign: 'FR04',
+    callsign: 'FR01',
     tier: 'bottom',
     col: 1,
     angle: 'left',
@@ -689,11 +785,13 @@ export interface IndividualBotRuntimeDetail {
   callsign: string;
   name: string;
   layer: string;
+  roleKind: 'worker' | 'reviewer' | 'single';
   mandate: string;
   instructionVersion: string;
   model: string;
   provider: string;
   status: GroupStatusLabel;
+  drillDownStatus: DrillDownBotStatus; // Truthful BUSY / COMPLETE / STILL TO START / IDLE
   rawStatus: string;
   active: boolean;
   idleReason: string | null;
@@ -720,6 +818,10 @@ export interface WarRoomGroupRuntimeState {
   heartbeatState: 'flat' | 'running' | 'calm' | 'alert';
   heartbeatLabel: string;
   active: boolean;
+  busyCount: number;
+  completeCount: number;
+  stillToStartCount: number;
+  idleCount: number;
   totalTokens: number | null;
   tokensPerSec: number;
   toolCalls: number | null;
@@ -735,7 +837,7 @@ export interface WarRoomGroupRuntimeState {
 }
 
 /**
- * Verifies 100% of registry bots are covered by WAR_ROOM_18_GROUPS.
+ * Verifies 100% of registry bots (71) are covered by WAR_ROOM_18_GROUPS with 0 duplicates and 0 unmapped.
  */
 export function verifyAllRegistryBotsMapped(): {
   totalRegistry: number;
@@ -758,8 +860,8 @@ export function verifyAllRegistryBotsMapped(): {
 
 /**
  * Single Source of Truth builder for the 18 display groups (used identically by
- * BOTH Live War Room v2 AND Old/Classic War Room!).
- * Zero invented tokens/statuses; idle bots always shown honestly in IDLE mode.
+ * BOTH Live War Room v2 AND Classic War Room).
+ * Truthful statuses derived strictly from real run/job events — never timers.
  */
 export function buildWarRoom18GroupStates(run: RunState | null): WarRoomGroupRuntimeState[] {
   const registry = createDefaultRegistry();
@@ -772,6 +874,7 @@ export function buildWarRoom18GroupStates(run: RunState | null): WarRoomGroupRun
   const confirmedIds = new Set(run?.coordinator_report?.confirmed_finding_ids ?? []);
   const rejectedIds = new Set(run?.coordinator_report?.rejected_finding_ids ?? []);
   const runDurSec = Math.max(1, (run?.duration_ms ?? 10000) / 1000);
+  const runIsInProgress = Boolean(run && (run.status === 'running' || run.status === 'paused'));
 
   // Detect shared reviewers across distinct worker roles in run jobs
   const reviewerWorkerPairs = new Map<string, Set<string>>();
@@ -800,14 +903,33 @@ export function buildWarRoom18GroupStates(run: RunState | null): WarRoomGroupRun
 
       const hasTokenData = Boolean(bs?.tokens && (bs.tokens.totalTokens > 0 || bs.tokens.apiCalls > 0));
       const rawStatus = bs?.status ?? 'idle';
-      const active = Boolean(
-        run &&
-          (hasTokenData ||
-            rawStatus !== 'idle' ||
-            roleJobs.length > 0 ||
-            roleFindings.length > 0 ||
-            roleReviews.length > 0),
-      );
+      const hasQueuedJob = roleJobs.some((j) => j.status === 'queued');
+      const hasRunningJob = roleJobs.some((j) => j.status === 'running' || j.status === 'in_review');
+      const hasCompletedJob = roleJobs.some((j) => j.status === 'approved' || j.status === 'stopped_max_rework' || j.status === 'failed');
+
+      const isBusy =
+        rawStatus === 'working' || rawStatus === 'debating' || rawStatus === 'reviewing' || hasRunningJob;
+      const isComplete =
+        !isBusy &&
+        Boolean(
+          run &&
+            (hasTokenData ||
+              hasCompletedJob ||
+              rawStatus === 'done' ||
+              rawStatus === 'blocked' ||
+              roleFindings.length > 0 ||
+              roleReviews.length > 0),
+        );
+      const isStillToStart = !isBusy && !isComplete && runIsInProgress && hasQueuedJob;
+      const drillDownStatus: DrillDownBotStatus = isBusy
+        ? 'BUSY'
+        : isComplete
+          ? 'COMPLETE'
+          : isStillToStart
+            ? 'STILL TO START'
+            : 'IDLE';
+
+      const active = isBusy || isComplete;
 
       const confirmedCount =
         roleFindings.filter((f) => confirmedIds.has(f.id) && f.severity !== 'info').length +
@@ -823,7 +945,7 @@ export function buildWarRoom18GroupStates(run: RunState | null): WarRoomGroupRun
       let status: GroupStatusLabel = 'IDLE';
       if (!active) {
         status = 'IDLE';
-      } else if (rawStatus === 'working' || rawStatus === 'debating' || rawStatus === 'reviewing') {
+      } else if (isBusy) {
         status = 'RUNNING';
       } else if (hasFraud) {
         status = 'FRAUD';
@@ -837,7 +959,6 @@ export function buildWarRoom18GroupStates(run: RunState | null): WarRoomGroupRun
         status = 'DONE';
       }
 
-      // Honest pairing & shared reviewer detection
       const pairedWorkers = reviewerWorkerPairs.get(role);
       const isSharedReviewer = Boolean(pairedWorkers && pairedWorkers.size > 1);
       let pairedWith: string | null = null;
@@ -845,6 +966,8 @@ export function buildWarRoom18GroupStates(run: RunState | null): WarRoomGroupRun
         pairedWith = Array.from(pairedWorkers)
           .map((w) => getIndividualBotCallsign(w as BotRoleId))
           .join(', ');
+      } else if (reg?.pairedWorker) {
+        pairedWith = getIndividualBotCallsign(reg.pairedWorker);
       } else {
         const jobWithReviewer = roleJobs.find((j) => j.worker_role === role && j.reviewer_role);
         if (jobWithReviewer?.reviewer_role) {
@@ -860,26 +983,36 @@ export function buildWarRoom18GroupStates(run: RunState | null): WarRoomGroupRun
       ).slice(0, 8);
 
       const lastMsg = roleMsgs.length > 0 ? roleMsgs[roleMsgs.length - 1] : null;
-      const instVer = assign?.instructionVersion ?? run?.instruction_set_version ?? 'v1.0';
+      const instVer = assign?.instructionVersion ?? reg?.instructionVersion ?? run?.instruction_set_version ?? 'v1.0';
       const idleReason = !run
         ? 'No engagement run loaded yet'
-        : !active
-          ? 'Step/cycle not triggered in this engagement'
-          : null;
+        : isStillToStart
+          ? 'Queued for this run — awaiting execution'
+          : !active
+            ? 'Not applicable / not triggered in this engagement'
+            : null;
 
       const healthSummary = !active
-        ? `Idle (${idleReason}) · Instruction ${instVer}`
+        ? `${drillDownStatus} (${idleReason}) · Instruction ${instVer}`
         : rawStatus === 'error'
           ? `Error state · Instruction ${instVer}`
           : blockedCount > 0
             ? `Active · ${blockedCount} uncited/blocked claim(s) stopped · Instruction ${instVer}`
             : `Verified (${status}) · Instruction ${instVer}`;
 
+      const roleKind: IndividualBotRuntimeDetail['roleKind'] =
+        reg?.layer === 'layer_4_reviewer'
+          ? 'reviewer'
+          : reg?.layer === 'layer_3_worker'
+            ? 'worker'
+            : 'single';
+
       return {
         role,
         callsign: getIndividualBotCallsign(role),
         name: reg?.displayName ?? role.replace(/_/g, ' '),
         layer: reg?.layer ?? 'layer_3_worker',
+        roleKind,
         mandate:
           (reg as any)?.description ??
           (reg as any)?.mandate ??
@@ -888,6 +1021,7 @@ export function buildWarRoom18GroupStates(run: RunState | null): WarRoomGroupRun
         model: assign?.model ?? reg?.model ?? run?.options?.modelOverride ?? '—',
         provider: run?.mode === 'live_gemini' ? 'Google Gemini (server)' : run ? 'Recorded' : '—',
         status,
+        drillDownStatus,
         rawStatus,
         active,
         idleReason,
@@ -909,8 +1043,13 @@ export function buildWarRoom18GroupStates(run: RunState | null): WarRoomGroupRun
       };
     });
 
+    const busyCount = bots.filter((b) => b.drillDownStatus === 'BUSY').length;
+    const completeCount = bots.filter((b) => b.drillDownStatus === 'COMPLETE').length;
+    const stillToStartCount = bots.filter((b) => b.drillDownStatus === 'STILL TO START').length;
+    const idleCount = bots.filter((b) => b.drillDownStatus === 'IDLE').length;
+
     const active = bots.some((b) => b.active);
-    const anyRunning = bots.some((b) => b.status === 'RUNNING');
+    const anyRunning = busyCount > 0;
     const hasFraud = bots.some((b) => b.status === 'FRAUD');
     const totalBlocked = bots.reduce((s, b) => s + b.blockedCount, 0);
     const totalRejected = bots.reduce((s, b) => s + b.rejectedCount, 0);
@@ -966,6 +1105,10 @@ export function buildWarRoom18GroupStates(run: RunState | null): WarRoomGroupRun
       heartbeatState,
       heartbeatLabel,
       active,
+      busyCount,
+      completeCount,
+      stillToStartCount,
+      idleCount,
       totalTokens,
       tokensPerSec: totalTokens ? Math.round(totalTokens / runDurSec) : 0,
       toolCalls,

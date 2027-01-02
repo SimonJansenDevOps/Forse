@@ -54,7 +54,7 @@ export function determineSterreveldTypology(
   detectedCycles: DetectedCycleItem[],
 ): SterreveldTypologyAssessment {
   const rawAll = `${store.metadata.name} ${store.brief.engagement} ${Object.values(store.raw_doc_texts ?? {}).join(' ').slice(0, 6000)}`.toLowerCase();
-  const hasInv = detectedCycles.some((c) => c.cycle_id === 'inventory_manufacturing' && c.present);
+  const hasInv = detectedCycles.some((c) => (c.cycle_id === 'INV' || c.cycle_id === 'MFG' || c.cycle_id === 'inventory_manufacturing') && c.present);
   const hasMfg = /\b(bom|bill of materials|recipe|work in progress|wip|factory|manufacturing|production line|scrap)\b/i.test(rawAll);
   const hasSoftware = /\b(saas|subscription|software license|deferred revenue|cloud platform)\b/i.test(rawAll);
   const hasConstruction = /\b(construction|project milestone|percentage of completion|subcontractor)\b/i.test(rawAll);

@@ -30,6 +30,7 @@ import {
 } from '@shared/p1Integrity';
 import {
   buildWarRoom18GroupStates,
+  getEffectiveSpriteFaceRect,
   type WarRoomGroupRuntimeState,
 } from '@shared/warRoomGroups';
 import { GroupDrillDownModal, GroupHeartbeatSvg, GroupHoverCard } from './BotGroupOverlays';
@@ -520,20 +521,19 @@ export const WarRoomV2: React.FC<WarRoomV2Props> = ({
                 </filter>
               </defs>
 
-              {/* 8 EXACT CATMULL-ROM SPLINE BEAMS ON BACKDROP ORANGE STRIPS (§2: 3.2s SMIL pulse, 35%->100% clearly visible!) */}
+              {/* 8 EXACT CATMULL-ROM SPLINE BEAMS — matched to screen-frame/logo pulse (soft warm gold #ffc44d, 0.26->0.98, 3.2s ease-in-out, slightly thicker than frames, ZERO white-hot core) */}
               {pulsesEnabled && (
                 <g data-testid="warroom-v2-8-beams">
                   {WAR_ROOM_8_BEAMS.map((beam) => {
                     const d = catmullRomToSvgPath(beam.points, 0.5);
                     return (
                       <g key={beam.id} data-testid={beam.id}>
-                        {/* Soft warm orange outer glow */}
                         <path
                           d={d}
                           fill="none"
-                          stroke="#ff8c1a"
-                          strokeWidth="1.25"
-                          strokeOpacity="0.65"
+                          stroke="#ffc44d"
+                          strokeWidth="0.52"
+                          strokeOpacity="0.72"
                           strokeLinecap="round"
                           filter="url(#wr2OrangeGlow)"
                         >
@@ -541,7 +541,7 @@ export const WarRoomV2: React.FC<WarRoomV2Props> = ({
                             <>
                               <animate
                                 attributeName="stroke-opacity"
-                                values="0.22;0.98;0.22"
+                                values="0.26;0.98;0.26"
                                 dur="3.2s"
                                 keySplines="0.42 0 0.58 1; 0.42 0 0.58 1"
                                 calcMode="spline"
@@ -549,37 +549,7 @@ export const WarRoomV2: React.FC<WarRoomV2Props> = ({
                               />
                               <animate
                                 attributeName="stroke-width"
-                                values="0.75;2.10;0.75"
-                                dur="3.2s"
-                                keySplines="0.42 0 0.58 1; 0.42 0 0.58 1"
-                                calcMode="spline"
-                                repeatCount="indefinite"
-                              />
-                            </>
-                          )}
-                        </path>
-                        {/* Bright warm gold-white core */}
-                        <path
-                          d={d}
-                          fill="none"
-                          stroke="#fff1b8"
-                          strokeWidth="0.42"
-                          strokeOpacity="0.88"
-                          strokeLinecap="round"
-                        >
-                          {animatePulse && (
-                            <>
-                              <animate
-                                attributeName="stroke-opacity"
-                                values="0.30;1.00;0.30"
-                                dur="3.2s"
-                                keySplines="0.42 0 0.58 1; 0.42 0 0.58 1"
-                                calcMode="spline"
-                                repeatCount="indefinite"
-                              />
-                              <animate
-                                attributeName="stroke-width"
-                                values="0.24;0.66;0.24"
+                                values="0.34;0.72;0.34"
                                 dur="3.2s"
                                 keySplines="0.42 0 0.58 1; 0.42 0 0.58 1"
                                 calcMode="spline"
@@ -986,7 +956,19 @@ export const WarRoomV2: React.FC<WarRoomV2Props> = ({
               const { spec } = g;
               const zIndex = 20 + spec.zOrder;
               const shadowOpacity = spec.tier === 'bottom' ? 0.85 : spec.tier === 'middle' ? 0.65 : 0.48;
-              const hbHeightPx = Math.round(14 * (spec.heartbeatHeightScalePct / 100));
+              const faceRect = getEffectiveSpriteFaceRect(spec.monolithImage, spec.mirror);
+              const faceW = faceRect.x1 - faceRect.x0;
+              const faceCenterX = Number(((faceRect.x0 + faceRect.x1) / 2).toFixed(2));
+              const labelW = Number(Math.min(faceW - 6, Math.max(faceW * 0.78, (spec.labelWidthPct / 100) * faceW * 1.15)).toFixed(2));
+              const hbW = Number(Math.min(faceW - 8, Math.max(faceW * 0.68, (spec.heartbeatWidthPct / 100) * faceW * 1.12)).toFixed(2));
+              const slabWpx = Math.max(32, stageSize.w * (spec.widthPct / 100));
+              const callsignPx = Math.min(9.5, Math.max(6.4, slabWpx * 0.165)).toFixed(1);
+              const shortNamePx = Math.min(7.6, Math.max(5.4, slabWpx * 0.132)).toFixed(1);
+              const statusPx = Math.min(6.8, Math.max(4.9, slabWpx * 0.115)).toFixed(1);
+              const tokPx = Math.min(6.2, Math.max(4.7, slabWpx * 0.105)).toFixed(1);
+              const hbHeightPx = Math.round(Math.min(15, Math.max(9, slabWpx * 0.27)) * (spec.heartbeatHeightScalePct / 100));
+              const clampedLabelY = Math.min(40, Math.max(faceRect.y0 + 13, spec.labelCenterY));
+              const clampedHbY = Math.min(faceRect.y1 - 15, Math.max(54, spec.heartbeatCenterY));
               return (
                 <button
                   key={spec.id}
@@ -997,6 +979,7 @@ export const WarRoomV2: React.FC<WarRoomV2Props> = ({
                   data-mirror={spec.mirror ? 'yes' : 'no'}
                   data-tier={spec.tier}
                   data-status={g.status}
+                  data-face-center-x={faceCenterX}
                   aria-label={`${spec.callsign} ${spec.name} — ${g.status}, ${g.bots.length} registry bots`}
                   onMouseEnter={(e) => setHovered({ group: g, ...computeClampedHoverPos(e.currentTarget) })}
                   onMouseLeave={() => setHovered((cur) => (cur?.group.spec.id === spec.id ? null : cur))}
@@ -1040,18 +1023,20 @@ export const WarRoomV2: React.FC<WarRoomV2Props> = ({
                     draggable={false}
                   />
 
-                  {/* EXACT PER-MONOLITH LABEL BLOCK (callsign + short group name, centred on Simon's exact labelCenterX/Y & labelWidthPct) */}
+                  {/* PER-SPRITE FRONT-FACE ANCHORED LABEL BLOCK (dead-centre inside visible black front face, slab-scaled font) */}
                   <div
+                    data-testid={`monolith-label-${spec.callsign}`}
                     style={{
-                      left: `${spec.labelCenterX}%`,
-                      top: `${spec.labelCenterY}%`,
-                      width: `${spec.labelWidthPct}%`,
+                      left: `${faceCenterX}%`,
+                      top: `${clampedLabelY}%`,
+                      width: `${labelW}%`,
                       transform: `translate(-50%, -50%) scale(${spec.labelTextScalePct / 100})`,
                     }}
-                    className="absolute flex flex-col items-center justify-center text-center pointer-events-none overflow-hidden"
+                    className="absolute flex flex-col items-center justify-center text-center pointer-events-none overflow-hidden px-0.5"
                   >
                     <span
-                      className={`font-mono text-[8px] font-black tracking-wider leading-none ${
+                      style={{ fontSize: `${callsignPx}px` }}
+                      className={`font-mono font-black tracking-wide leading-none ${
                         g.status === 'FRAUD'
                           ? 'text-rose-300'
                           : g.status === 'IDLE'
@@ -1061,20 +1046,24 @@ export const WarRoomV2: React.FC<WarRoomV2Props> = ({
                     >
                       {spec.callsign}
                     </span>
-                    <span className="text-[6.8px] font-bold text-slate-100 leading-[1.06] whitespace-pre-line line-clamp-2 mt-0.5 w-full">
+                    <span
+                      style={{ fontSize: `${shortNamePx}px` }}
+                      className="font-bold text-slate-100 leading-[1.06] whitespace-pre-line line-clamp-2 mt-0.5 w-full"
+                    >
                       {spec.shortName}
                     </span>
                   </div>
 
-                  {/* EXACT PER-MONOLITH HEARTBEAT + STATUS + TOKENS BLOCK (centred on Simon's exact heartbeatCenterX/Y & heartbeatWidthPct) */}
+                  {/* PER-SPRITE FRONT-FACE ANCHORED HEARTBEAT + STATUS + TOKENS BLOCK */}
                   <div
+                    data-testid={`monolith-hb-${spec.callsign}`}
                     style={{
-                      left: `${spec.heartbeatCenterX}%`,
-                      top: `${spec.heartbeatCenterY}%`,
-                      width: `${spec.heartbeatWidthPct}%`,
+                      left: `${faceCenterX}%`,
+                      top: `${clampedHbY}%`,
+                      width: `${hbW}%`,
                       transform: 'translate(-50%, -50%)',
                     }}
-                    className="absolute flex flex-col items-center justify-center text-center pointer-events-none overflow-hidden"
+                    className="absolute flex flex-col items-center justify-center text-center pointer-events-none overflow-hidden px-0.5"
                   >
                     <div className="w-full" style={{ height: `${hbHeightPx}px` }}>
                       <GroupHeartbeatSvg
@@ -1086,7 +1075,8 @@ export const WarRoomV2: React.FC<WarRoomV2Props> = ({
                       />
                     </div>
                     <span
-                      className={`font-mono text-[6.5px] font-extrabold tracking-tight leading-none mt-0.5 ${
+                      style={{ fontSize: `${statusPx}px` }}
+                      className={`font-mono font-extrabold tracking-tighter leading-none mt-0.5 truncate max-w-full ${
                         g.status === 'FRAUD'
                           ? 'text-rose-400'
                           : g.status === 'BLOCKED' || g.status === 'REJECTED'
@@ -1100,7 +1090,10 @@ export const WarRoomV2: React.FC<WarRoomV2Props> = ({
                     >
                       {g.status}
                     </span>
-                    <span className="font-mono text-[5.8px] text-cyan-200/90 leading-none truncate w-full mt-0.5">
+                    <span
+                      style={{ fontSize: `${tokPx}px` }}
+                      className="font-mono text-cyan-200/90 leading-none truncate w-full mt-0.5"
+                    >
                       {fmtCompactTok(g.totalTokens)}
                       {g.toolCalls !== null ? `·${g.toolCalls}c` : ''}
                     </span>

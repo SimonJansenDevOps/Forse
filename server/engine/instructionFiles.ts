@@ -51,6 +51,29 @@ export const BOT_INSTRUCTION_FILE_MAP: Record<BotRoleId, string> = {
   reviewer_fs_cast_call_checker: 'reviewer.md',
   reviewer_fs_outlook_analyst: 'reviewer.md',
   reviewer_fraud_consideration: 'reviewer.md',
+  // Canonical v4 Tier 1 + Tier 2 workers & paired blind reviewers (22 verbatim files)
+  fixed_assets_audit: 'fixed-assets.md',
+  reviewer_fixed_assets_audit: 'fixed-assets-reviewer.md',
+  loans_audit: 'loans.md',
+  reviewer_loans_audit: 'loans-reviewer.md',
+  tax_audit: 'tax.md',
+  reviewer_tax_audit: 'tax-reviewer.md',
+  equity_audit: 'equity.md',
+  reviewer_equity_audit: 'equity-reviewer.md',
+  provisions_audit: 'provisions.md',
+  reviewer_provisions_audit: 'provisions-reviewer.md',
+  leases_audit: 'leases.md',
+  reviewer_leases_audit: 'leases-reviewer.md',
+  related_parties_audit: 'related-parties.md',
+  reviewer_related_parties_audit: 'related-parties-reviewer.md',
+  investment_audit: 'investment.md',
+  reviewer_investment_audit: 'investment-reviewer.md',
+  intangible_assets_audit: 'intangible-assets.md',
+  reviewer_intangible_assets_audit: 'intangible-assets-reviewer.md',
+  other_expenses_audit: 'other-expenses.md',
+  reviewer_other_expenses_audit: 'other-expenses-reviewer.md',
+  close_reporting_audit: 'close-reporting.md',
+  reviewer_close_reporting_audit: 'close-reporting-reviewer.md',
   coordinator: 'coordinator.md',
   risk_identifier: 'risk.md',
   double_checker: 'risk.md',
@@ -87,8 +110,12 @@ export function readFullInstructionsDoc(rootDir = process.cwd()): string {
 }
 
 function parseVersionFromMarkdown(content: string): string {
-  const firstLine = content.split(/\r?\n/)[0] ?? '';
-  const m = firstLine.match(/\bv(\d+(?:\.\d+)*)\b/i);
+  const header = content.split(/\r?\n/).slice(0, 5).join(' ');
+  const v2 = header.match(/Version:\*\*\s*(\d+(?:\.\d+)*)/i);
+  if (v2) {
+    return v2[1].includes('.') ? `v${v2[1]}` : `v${v2[1]}.0`;
+  }
+  const m = header.match(/\bv(\d+(?:\.\d+)*)\b/i);
   if (m) {
     const v = m[1].includes('.') ? `v${m[1]}` : `v${m[1]}.0`;
     return v;

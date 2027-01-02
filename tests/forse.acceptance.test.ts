@@ -24,7 +24,7 @@ import {
 describe('Forse v2 — Comprehensive Acceptance Suite (All 6 Real Sets, Self-Improver, ERP, Guardrails)', () => {
   it('1. Parses all 6 real sets from forse-test-data-6-sets (1).zip including Draft FS & Directors PDFs and strips GROUND-TRUTH & README from bots', async () => {
     const registry = createDefaultRegistry();
-    expect(registry.length).toBe(49); // 21 workers + 21 independent paired reviewers (incl. O2C & Payroll pairs) + 7 governance/support roles
+    expect(registry.length).toBe(71); // 32 workers + 32 independent paired reviewers + 7 governance/support roles
     for (const bot of registry) {
       expect(bot.permissions.canReadGroundTruth).toBe(false);
       expect(bot.permissions.canEditWorkerOutput).toBe(false);
@@ -831,7 +831,7 @@ describe('Forse v2 — Comprehensive Acceptance Suite (All 6 Real Sets, Self-Imp
       const apiJsonRes = await fetch(`${base}/api/registry/export.json`);
       expect(apiJsonRes.status).toBe(200);
       const apiBundle = await apiJsonRes.json();
-      expect(apiBundle.total_bots).toBe(49);
+      expect(apiBundle.total_bots).toBe(71);
 
       const apiMdRes = await fetch(`${base}/api/registry/export.md`);
       expect(apiMdRes.status).toBe(200);
@@ -915,7 +915,7 @@ describe('Forse v2 — Comprehensive Acceptance Suite (All 6 Real Sets, Self-Imp
     const biDir = path.resolve(process.cwd(), 'bot-instructions');
     expect(fs.existsSync(biDir)).toBe(true);
     const mdFiles = fs.readdirSync(biDir).filter((f) => f.endsWith('.md'));
-    expect(mdFiles.length).toBe(24);
+    expect(mdFiles.length).toBe(46);
     expect(fs.existsSync(path.resolve(process.cwd(), 'FORSE-BOT-INSTRUCTIONS-FULL.md'))).toBe(true);
 
     // Verify Self-Improver loads versioned baseline from bot-instructions/ and targets ONE file
@@ -956,11 +956,12 @@ describe('Forse v2 — Comprehensive Acceptance Suite (All 6 Real Sets, Self-Imp
     }).run();
 
     expect(runWithInv.decisions.some((d) => d.id === 'DEC-CYCLES' && d.confirmation_verdict === 'agree')).toBe(true);
-    expect(runWithInv.detected_cycles.find((c) => c.cycle_id === 'inventory_manufacturing')?.present).toBe(true);
-    expect(runWithInv.detected_cycles.find((c) => c.cycle_id === 'fixed_assets')?.present).toBe(true);
-    expect(runWithInv.detected_cycles.find((c) => c.cycle_id === 'loans_borrowings')?.present).toBe(true);
-    expect(runWithInv.detected_cycles.find((c) => c.cycle_id === 'payroll_employees')?.present).toBe(false);
-    expect(runWithInv.detected_cycles.find((c) => c.cycle_id === 'payroll_employees')?.skip_reason).toContain('Skipped:');
+    expect(runWithInv.detected_cycles.length).toBe(20);
+    expect(runWithInv.detected_cycles.find((c) => c.cycle_id === 'INV')?.present).toBe(true);
+    expect(runWithInv.detected_cycles.find((c) => c.cycle_id === 'PPE')?.present).toBe(true);
+    expect(runWithInv.detected_cycles.find((c) => c.cycle_id === 'FIN')?.present).toBe(true);
+    expect(runWithInv.detected_cycles.find((c) => c.cycle_id === 'PAY')?.present).toBe(false);
+    expect(runWithInv.detected_cycles.find((c) => c.cycle_id === 'PAY')?.skip_reason).toContain('Absent minimum cycle [PAY');
     expect(runWithInv.jobs.some((j) => j.worker_role === 'inventory_audit')).toBe(true);
 
     // Verify Goods Movement Bridge (6 pillars + mandatory Opening/Closing/Recipe flags!)
@@ -1002,12 +1003,14 @@ describe('Forse v2 — Comprehensive Acceptance Suite (All 6 Real Sets, Self-Imp
       injectUncitedFindingTest: false,
     }).run();
 
-    expect(runNoInv.detected_cycles.find((c) => c.cycle_id === 'inventory_manufacturing')?.present).toBe(false);
+    expect(runNoInv.detected_cycles.find((c) => c.cycle_id === 'INV')?.present).toBe(false);
+    expect(runNoInv.detected_cycles.find((c) => c.cycle_id === 'INV')?.skip_reason).toContain('Absent minimum cycle [INV');
+    expect(runNoInv.detected_cycles.find((c) => c.cycle_id === 'INV')?.confirmation_verdict).toBe('agree');
     expect(runNoInv.jobs.some((j) => j.worker_role === 'inventory_audit')).toBe(false);
     expect(runNoInv.inventory_audit_report).toBeNull();
-    expect(runNoInv.detected_cycles.find((c) => c.cycle_id === 'fixed_assets')?.present).toBe(true);
-    expect(runNoInv.detected_cycles.find((c) => c.cycle_id === 'payroll_employees')?.present).toBe(true);
-    expect(runNoInv.detected_cycles.find((c) => c.cycle_id === 'loans_borrowings')?.present).toBe(true);
+    expect(runNoInv.detected_cycles.find((c) => c.cycle_id === 'PPE')?.present).toBe(true);
+    expect(runNoInv.detected_cycles.find((c) => c.cycle_id === 'PAY')?.present).toBe(true);
+    expect(runNoInv.detected_cycles.find((c) => c.cycle_id === 'FIN')?.present).toBe(true);
 
     // 4. Uploaded new engagement = NEW Set in listing starting at v1; extra docs on same set = v2!
     const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'forse-upload-set-'));
@@ -1411,7 +1414,7 @@ describe('Forse v2 — Comprehensive Acceptance Suite (All 6 Real Sets, Self-Imp
       const pilotRes = await fetch(`${base}/api/pilot-instructions`).then((r) => r.json());
       expect(pilotRes.files_count).toBe(15);
       expect(pilotRes.expected_files_count).toBe(15);
-      expect(pilotRes.app_version).toBe('v1.9.2');
+      expect(pilotRes.app_version).toBe('v1.10.0');
       expect(pilotRes.canary_verification?.blind_canary_status).toBe('PASS');
       expect(pilotRes.canary_verification?.summary).toContain('WORKER_REASONING_CANARY_MARKER_99182');
       expect(pilotRes.pilot_status).toBe('candidate_awaiting_gate_and_approval');
@@ -1438,8 +1441,8 @@ describe('Forse v2 — Comprehensive Acceptance Suite (All 6 Real Sets, Self-Imp
 
       // 4. Registry export has 49 bots (47 + personnel_payroll + reviewer_personnel_payroll), verbatim pilot instruction_text, canReadGroundTruth=false
       const exportRes = await fetch(`${base}/api/registry/export.json`).then((r) => r.json());
-      expect(exportRes.forse_version).toBe('v1.9.2');
-      expect(exportRes.total_bots).toBe(49);
+      expect(exportRes.forse_version).toBe('v1.10.0');
+      expect(exportRes.total_bots).toBe(71);
       const o2cW = exportRes.bots.find((b: any) => b.role === 'o2c_worker');
       const o2cR = exportRes.bots.find((b: any) => b.role === 'o2c_reviewer');
       expect(o2cW.version).toBe('v2.0-pilot');
@@ -1464,7 +1467,7 @@ describe('Forse v2 — Comprehensive Acceptance Suite (All 6 Real Sets, Self-Imp
         if (runState.status === 'awaiting_human_signoff' || runState.status === 'completed') break;
         await new Promise((r) => setTimeout(r, 30));
       }
-      expect(runState.app_version).toBe('v1.9.2');
+      expect(runState.app_version).toBe('v1.10.0');
       expect(runState.materiality_setting_label).toContain('No materiality set — fraud reported without threshold');
       expect(runState.prompt_assembly_log.length).toBe(6);
       const revLog = runState.prompt_assembly_log.find((p: any) => p.role === 'reviewer_process_audit');
@@ -1478,8 +1481,9 @@ describe('Forse v2 — Comprehensive Acceptance Suite (All 6 Real Sets, Self-Imp
 
       // 6. Changelog endpoint returns v1.5.0 + v1.4.2 + v1.4.1 + v1.4.0 + v1.1.68 baseline
       const chg = await fetch(`${base}/api/changelog`).then((r) => r.json());
-      expect(chg.app_version).toBe('v1.9.2');
+      expect(chg.app_version).toBe('v1.10.0');
       expect(chg.baseline_version).toBe('v1.1.68');
+      expect(chg.changelog.some((c: any) => c.version === 'v1.10.0' && c.type === 'functionality')).toBe(true);
       expect(chg.changelog.some((c: any) => c.version === 'v1.9.2' && c.type === 'tweak')).toBe(true);
       expect(chg.changelog.some((c: any) => c.version === 'v1.9.1' && c.type === 'tweak')).toBe(true);
       expect(chg.changelog.some((c: any) => c.version === 'v1.5.0' && c.type === 'functionality')).toBe(true);
@@ -1618,11 +1622,11 @@ describe('Forse v2 — Comprehensive Acceptance Suite (All 6 Real Sets, Self-Imp
     const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
 
     try {
-      // P3.1: 49 roles, 6 pilot candidate v2.0-pilot, ALL 49 hashes UNIQUE (no duplicates!)
+      // P3.1: 71 roles, 6 pilot candidate v2.0-pilot, ALL 71 hashes UNIQUE (no duplicates!)
       const pilotState = await fetch(`${base}/api/pilot-instructions`).then((r) => r.json());
-      expect(pilotState.registry_bots.length).toBe(49);
+      expect(pilotState.registry_bots.length).toBe(71);
       const uniqueHashes = new Set(pilotState.registry_bots.map((b: any) => b.hash));
-      expect(uniqueHashes.size).toBe(49);
+      expect(uniqueHashes.size).toBe(71);
 
       const pilotRoles = pilotState.registry_bots.filter((b: any) => b.version === 'v2.0-pilot').map((b: any) => b.role).sort();
       expect(pilotRoles).toEqual([
@@ -2122,8 +2126,8 @@ describe('Forse v2 — Comprehensive Acceptance Suite (All 6 Real Sets, Self-Imp
     expect(WAR_ROOM_18_GROUPS.length).toBe(18);
     expect(WAR_ROOM_18_GROUPS[17].name).toBe('Self-Improver');
     const coverage = verifyAllRegistryBotsMapped();
-    expect(coverage.totalRegistry).toBe(49);
-    expect(coverage.totalMapped).toBe(49);
+    expect(coverage.totalRegistry).toBe(71);
+    expect(coverage.totalMapped).toBe(71);
     expect(coverage.unmapped).toEqual([]);
     expect(coverage.duplicates).toEqual([]);
 
@@ -2166,6 +2170,137 @@ describe('Forse v2 — Comprehensive Acceptance Suite (All 6 Real Sets, Self-Imp
       const getRes = await fetch(`${base}/api/settings`).then((r) => r.json());
       expect(getRes.settings.display_landing_scroll_animation).toBe(true);
       expect(getRes.settings.use_live_warroom).toBe(false);
+    } finally {
+      server.close();
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
+
+  it('25. Canonical v4 (20 Cycles, 12x20 Matrix, R01-R50, 71 Bots, 5 Canonical Finding IDs) + War Room v1.10.0 New 18 Groups, BP01 Move & Drill-Down Status Truth', async () => {
+    const {
+      CANONICAL_20_CYCLES,
+      CANONICAL_12_TYPOLOGIES,
+      CANONICAL_12X20_MATRIX,
+      CANONICAL_50_RISKS,
+      normalizeCycleCode,
+    } = await import('../shared/canonicalV4.js');
+    const {
+      WAR_ROOM_18_GROUPS,
+      verifyAllRegistryBotsMapped,
+      buildWarRoom18GroupStates,
+    } = await import('../shared/warRoomGroups.js');
+
+    // 1. 20 Canonical Cycles (O2C not O2R; RJ/NRJ/CLOSE always-applicable without presence test)
+    expect(CANONICAL_20_CYCLES.length).toBe(20);
+    expect(CANONICAL_20_CYCLES.map((c) => c.code)).toEqual([
+      'O2C', 'P2P', 'CASH', 'INVST', 'PPE', 'INTANG', 'PAY', 'OPEX', 'INV', 'RJ',
+      'NRJ', 'CLOSE', 'FIN', 'TAX', 'EQ', 'PROV', 'LEASE', 'RP', 'CTR', 'MFG',
+    ]);
+    expect(normalizeCycleCode('O2R')).toBe('O2C');
+    const always = CANONICAL_20_CYCLES.filter((c) => c.scopingGroup === 'always_applicable');
+    expect(always.map((c) => c.code)).toEqual(['RJ', 'NRJ', 'CLOSE']);
+    expect(always.every((c) => c.requiresPresenceTest === false)).toBe(true);
+
+    // 2. 12x20 Matrix & 50 Risks R01-R50
+    expect(CANONICAL_12_TYPOLOGIES.length).toBe(12);
+    expect(Object.keys(CANONICAL_12X20_MATRIX).length).toBe(12);
+    expect(CANONICAL_12X20_MATRIX.wholesale.O2C).toBe('C');
+    expect(CANONICAL_12X20_MATRIX.wholesale.MFG).toBe('—');
+    expect(CANONICAL_12X20_MATRIX['mass-homog'].MFG).toBe('C');
+    expect(CANONICAL_12X20_MATRIX['job-order'].CTR).toBe('E');
+    expect(CANONICAL_50_RISKS.length).toBe(50);
+    expect(CANONICAL_50_RISKS[0].id).toBe('R01');
+    expect(CANONICAL_50_RISKS[49].id).toBe('R50');
+
+    // 3. Registry 71, Groups 18, DP01=16, RW01=16, RO01=16, BP01=(86,47), reviewers separate from workers
+    const cov = verifyAllRegistryBotsMapped();
+    expect(cov.totalRegistry).toBe(71);
+    expect(cov.totalMapped).toBe(71);
+    expect(cov.unmapped).toEqual([]);
+    expect(cov.duplicates).toEqual([]);
+    const dp = WAR_ROOM_18_GROUPS.find((g) => g.callsign === 'DP01')!;
+    const rw = WAR_ROOM_18_GROUPS.find((g) => g.callsign === 'RW01')!;
+    const ro = WAR_ROOM_18_GROUPS.find((g) => g.callsign === 'RO01')!;
+    const bp = WAR_ROOM_18_GROUPS.find((g) => g.callsign === 'BP01')!;
+    expect(dp.roles.length).toBe(16);
+    expect(rw.roles.length).toBe(16);
+    expect(ro.roles.length).toBe(16);
+    expect(dp.roles.some((r) => rw.roles.includes(r))).toBe(false);
+    expect(bp.xPct).toBe(94.2);
+    expect(bp.yPct).toBe(47.0);
+
+    // 4. Sample findings carry all 5 canonical ID/tag fields; uncited finding blocked
+    const set6 = await loadTestSetById('set-6-hidden-iban-fraud');
+    const run6 = await new AuditRunOrchestrator('TEST-CANON-FINDING-IDS', set6, {
+      mode: 'recorded_fallback',
+      testsetId: 'set-6-hidden-iban-fraud',
+      simulateDoubleSplitEscalation: false,
+      injectUncitedFindingTest: true,
+    }).run();
+    expect(run6.findings.length).toBeGreaterThan(0);
+    for (const f of run6.findings) {
+      expect(Array.isArray(f.dependency_tags) && f.dependency_tags.length > 0).toBe(true);
+      expect(Boolean(f.typology_id)).toBe(true);
+      expect(Boolean(f.cycle_id)).toBe(true);
+      expect(Array.isArray(f.control_ids) && f.control_ids.every((c) => c.startsWith('CTRL-'))).toBe(true);
+      expect(Array.isArray(f.ideal_sod_refs)).toBe(true);
+    }
+    const uncitedRev = run6.reviews.find((r) => r.auto_rejected);
+    expect(uncitedRev?.verdict).toBe('reject');
+
+    // Drill-down status counts sum exactly to group bot count on every group
+    const groupStates = buildWarRoom18GroupStates(run6);
+    for (const g of groupStates) {
+      expect(g.busyCount + g.completeCount + g.stillToStartCount + g.idleCount).toBe(g.bots.length);
+    }
+
+    // 5. Audit Methodology API: 12x20 matrix, R01-R50, mandatory locked at engagement, non-mandatory override + reset
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'forse-meth-v110-'));
+    const storePath = path.join(tmpDir, 'history.json');
+    const app = createApp(storePath);
+    const server = await new Promise<ReturnType<typeof app.listen>>((resolve) => {
+      const s = app.listen(0, '127.0.0.1', () => resolve(s));
+    });
+    const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+    try {
+      const meth = await fetch(`${base}/api/audit-methodology`).then((r) => r.json());
+      expect(meth.cycles.length).toBe(20);
+      expect(meth.typologies.length).toBe(12);
+      expect(meth.risks.length).toBe(50);
+
+      // Pin snapshot & verify mandatory risk R01 CANNOT be switched off at engagement
+      const snapRes = await fetch(`${base}/api/audit-methodology/snapshot/ENG-TEST-1?typology=wholesale`).then((r) => r.json());
+      expect(snapRes.snapshot.risk_levels.R01).toBe('mandatory');
+
+      const blockedMandatory = await fetch(`${base}/api/audit-methodology/engagement-override`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          engagement_id: 'ENG-TEST-1',
+          risk_id: 'R01',
+          disposition: 'not_applicable',
+          reason: 'Trying to switch off mandatory risk',
+          actor: 'Simon',
+        }),
+      });
+      expect(blockedMandatory.status).toBe(400);
+      expect((await blockedMandatory.json()).code).toBe('MANDATORY_RISK_LOCKED');
+
+      // Non-mandatory risk R05 CAN be overridden with reason
+      const allowedOpt = await fetch(`${base}/api/audit-methodology/engagement-override`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          engagement_id: 'ENG-TEST-1',
+          risk_id: 'R05',
+          disposition: 'not_applicable',
+          reason: 'No consignment or dropship arrangements in entity',
+          actor: 'Simon',
+        }),
+      });
+      expect(allowedOpt.status).toBe(200);
+      const allowedBody = await allowedOpt.json();
+      expect(allowedBody.snapshot.overrides.some((o: any) => o.risk_id === 'R05' && o.disposition === 'not_applicable')).toBe(true);
     } finally {
       server.close();
       fs.rmSync(tmpDir, { recursive: true, force: true });

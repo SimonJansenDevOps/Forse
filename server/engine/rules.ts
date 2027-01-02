@@ -855,6 +855,8 @@ export function runDeterministicEngineForWorker(
       return buildFraudConsiderationReport(store).candidates;
     case 'diagram_builder':
       return [];
+    default:
+      return [];
   }
 }
 

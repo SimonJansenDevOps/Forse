@@ -23,6 +23,7 @@ import { APP_RELEASE_CHANGELOG, AVAILABLE_MODELS, FORSE_APP_VERSION, createDefau
 import type { AppSettings, BotAssignment, ErpConnector, ErpQueryLog } from '@shared/schemas';
 import { ProvidersVaultPanel } from './ProvidersVaultPanel';
 import { IdealSystemSettingsPanel } from './IdealSystemSettingsPanel';
+import { AuditMethodologyPanel } from './AuditMethodologyPanel';
 import {
   DEFAULT_TEST_ELEMENT_FLAGS,
   TEST_ELEMENT_CATALOG,
@@ -35,6 +36,7 @@ export type SettingsTabId =
   | 'providers'
   | 'models'
   | 'runtime'
+  | 'methodology'
   | 'cycles'
   | 'integrations'
   | 'storage'
@@ -56,6 +58,7 @@ const TABS: Array<{ id: SettingsTabId; label: string; scope: string; icon: React
   { id: 'providers', label: 'Providers & Keys', scope: 'Applies to: whole app', icon: <KeyRound className="w-3.5 h-3.5" /> },
   { id: 'models', label: 'Models & Bots', scope: 'Applies to: next run', icon: <Bot className="w-3.5 h-3.5" /> },
   { id: 'runtime', label: 'Runtime', scope: 'Applies to: next run', icon: <Sliders className="w-3.5 h-3.5" /> },
+  { id: 'methodology', label: 'Audit Methodology', scope: 'Applies to: whole app / pinned per engagement', icon: <FileText className="w-3.5 h-3.5" /> },
   { id: 'cycles', label: 'Cycles & Instructions', scope: 'Applies to: whole app / future engagements', icon: <Cpu className="w-3.5 h-3.5" /> },
   { id: 'integrations', label: 'Integrations (ERP)', scope: 'Applies to: whole app', icon: <Plug className="w-3.5 h-3.5" /> },
   { id: 'storage', label: 'Data & Storage', scope: 'Applies to: whole app', icon: <HardDrive className="w-3.5 h-3.5" /> },
@@ -620,6 +623,9 @@ export const SettingsView: React.FC<Props> = ({
         </div>
         </div>
       )}
+
+      {/* TAB 4b: AUDIT METHODOLOGY (CANONICAL v4 20 CYCLES, 12x20 MATRIX, R01-R50) */}
+      {tab === 'methodology' && <AuditMethodologyPanel />}
 
       {/* TAB 5: INTEGRATIONS (ERP — HONEST "Roadmap — not connected" LABELS) */}
       {tab === 'integrations' && (

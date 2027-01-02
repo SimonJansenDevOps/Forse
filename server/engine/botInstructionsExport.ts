@@ -5,6 +5,21 @@ import { FORSE_APP_VERSION, getReviewerForWorker } from '../../shared/registry.j
 import type { BotAssignment, BotRoleId, WorkerRole } from '../../shared/schemas.js';
 import type { SelfImproverManager } from './selfImprover.js';
 import { globalPilotLoader } from './pilotInstructions.js';
+import { loadInstructionFileForRole } from './instructionFiles.js';
+
+const CONDITIONAL_V4_ROLES = new Set<BotRoleId>([
+  'fixed_assets_audit', 'reviewer_fixed_assets_audit',
+  'loans_audit', 'reviewer_loans_audit',
+  'tax_audit', 'reviewer_tax_audit',
+  'equity_audit', 'reviewer_equity_audit',
+  'provisions_audit', 'reviewer_provisions_audit',
+  'leases_audit', 'reviewer_leases_audit',
+  'related_parties_audit', 'reviewer_related_parties_audit',
+  'investment_audit', 'reviewer_investment_audit',
+  'intangible_assets_audit', 'reviewer_intangible_assets_audit',
+  'other_expenses_audit', 'reviewer_other_expenses_audit',
+  'close_reporting_audit', 'reviewer_close_reporting_audit',
+]);
 
 export interface BotInstructionSpec {
   role: BotRoleId;
@@ -551,8 +566,11 @@ export function buildBotInstructionsExport(
     ];
 
     const pilotBot = globalPilotLoader.getPilotBot(bot.role);
+    const isConditionalV4 = CONDITIONAL_V4_ROLES.has(bot.role);
+    const condFile = isConditionalV4 ? loadInstructionFileForRole(bot.role) : null;
     const activeText =
       pilotBot?.source_markdown ??
+      condFile?.content ??
       activeVer?.instruction_text ??
       `${bot.instructionVersion}: ${profile.mandate}`;
     // P3.1: Hash = SHA-256 of the exact assembled prompt (Layer 1 Core + Layer 2 Cycle + Layer 3 Role-specific Bot)
@@ -584,9 +602,13 @@ export function buildBotInstructionsExport(
       provider: bot.provider,
       temperature: bot.temperature,
       tools: bot.tools,
-      version: pilotBot ? pilotBot.version : activeVer?.version ?? 'v1.0',
-      source: pilotBot ? pilotBot.source : 'registry v1.1.68',
-      source_file: pilotBot ? `instructions-pilot/${pilotBot.source_file}` : null,
+      version: pilotBot ? pilotBot.version : condFile ? 'v2.0' : activeVer?.version ?? 'v1.0',
+      source: pilotBot
+        ? pilotBot.source
+        : condFile
+          ? 'forse-conditional-bots-tier1-tier2-v4 (template v2.0)'
+          : 'registry v1.1.68',
+      source_file: pilotBot ? `instructions-pilot/${pilotBot.source_file}` : condFile ? condFile.relative_path : null,
       hash: textHash,
       status: pilotBot
         ? globalPilotLoader.isPilotActive()
