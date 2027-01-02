@@ -1414,7 +1414,7 @@ describe('Forse v2 — Comprehensive Acceptance Suite (All 6 Real Sets, Self-Imp
       const pilotRes = await fetch(`${base}/api/pilot-instructions`).then((r) => r.json());
       expect(pilotRes.files_count).toBe(15);
       expect(pilotRes.expected_files_count).toBe(15);
-      expect(pilotRes.app_version).toBe('v1.11.0');
+      expect(pilotRes.app_version).toBe('v1.12.0');
       expect(pilotRes.canary_verification?.blind_canary_status).toBe('PASS');
       expect(pilotRes.canary_verification?.summary).toContain('WORKER_REASONING_CANARY_MARKER_99182');
       expect(pilotRes.pilot_status).toBe('candidate_awaiting_gate_and_approval');
@@ -1441,7 +1441,7 @@ describe('Forse v2 — Comprehensive Acceptance Suite (All 6 Real Sets, Self-Imp
 
       // 4. Registry export has 49 bots (47 + personnel_payroll + reviewer_personnel_payroll), verbatim pilot instruction_text, canReadGroundTruth=false
       const exportRes = await fetch(`${base}/api/registry/export.json`).then((r) => r.json());
-      expect(exportRes.forse_version).toBe('v1.11.0');
+      expect(exportRes.forse_version).toBe('v1.12.0');
       expect(exportRes.total_bots).toBe(71);
       const o2cW = exportRes.bots.find((b: any) => b.role === 'o2c_worker');
       const o2cR = exportRes.bots.find((b: any) => b.role === 'o2c_reviewer');
@@ -1467,7 +1467,7 @@ describe('Forse v2 — Comprehensive Acceptance Suite (All 6 Real Sets, Self-Imp
         if (runState.status === 'awaiting_human_signoff' || runState.status === 'completed') break;
         await new Promise((r) => setTimeout(r, 30));
       }
-      expect(runState.app_version).toBe('v1.11.0');
+      expect(runState.app_version).toBe('v1.12.0');
       expect(runState.materiality_setting_label).toContain('No materiality set — fraud reported without threshold');
       expect(runState.prompt_assembly_log.length).toBe(6);
       const revLog = runState.prompt_assembly_log.find((p: any) => p.role === 'reviewer_process_audit');
@@ -1481,8 +1481,9 @@ describe('Forse v2 — Comprehensive Acceptance Suite (All 6 Real Sets, Self-Imp
 
       // 6. Changelog endpoint returns v1.5.0 + v1.4.2 + v1.4.1 + v1.4.0 + v1.1.68 baseline
       const chg = await fetch(`${base}/api/changelog`).then((r) => r.json());
-      expect(chg.app_version).toBe('v1.11.0');
+      expect(chg.app_version).toBe('v1.12.0');
       expect(chg.baseline_version).toBe('v1.1.68');
+      expect(chg.changelog.some((c: any) => c.version === 'v1.12.0' && c.type === 'functionality')).toBe(true);
       expect(chg.changelog.some((c: any) => c.version === 'v1.11.0' && c.type === 'functionality')).toBe(true);
       expect(chg.changelog.some((c: any) => c.version === 'v1.10.0' && c.type === 'functionality')).toBe(true);
       expect(chg.changelog.some((c: any) => c.version === 'v1.9.2' && c.type === 'tweak')).toBe(true);
@@ -2392,6 +2393,104 @@ describe('Forse v2 — Comprehensive Acceptance Suite (All 6 Real Sets, Self-Imp
       const transitioned = fm.transitionRecord({ id: procRec.id, lifecycle_status: 'fix' });
       expect(transitioned.lifecycle_status).toBe('fix');
       expect(fm.getMetrics().length).toBeGreaterThan(0);
+    } finally {
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
+
+  it('27. v1.12.0 Self-Improver Consistency Checker: auto-corrects provable label/arithmetic/count mismatches with audit log + 1-click rollback, flags run identity mismatch, and escalates judgement disputes UNCHANGED to Human Gate', async () => {
+    const { ConsistencyCheckerManager } = await import('../server/engine/consistencyChecker.js');
+    const { FailureDeterminationManager } = await import('../server/engine/failureDetermination.js');
+
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'forse-cons-v112-'));
+    try {
+      const fm = new FailureDeterminationManager(path.join(tmpDir, 'failures.json'));
+      const cc = new ConsistencyCheckerManager(path.join(tmpDir, 'consistency.json'));
+
+      const seededRun: any = {
+        id: 'RUN-CONS-SEED-1',
+        project_key: 'case-f',
+        project_version: 1,
+        mode: 'recorded_fallback',
+        started_at: '2027-01-02T15:00:00.000Z',
+        finished_at: '2027-01-02T15:01:00.000Z',
+        control_assessment: { overall_verdict: 'CLEAN' }, // Seeded label mismatch (FS error present!)
+        fs_health_report: { fs_errors_count: 99 }, // Seeded count mismatch (actual confirmed = 1)
+        totals: { inputTokens: 1000, outputTokens: 500, totalTokens: 9999 }, // Seeded token arithmetic mismatch
+        coordinator_report: { confirmed_finding_ids: ['F-1', 'F-2'] },
+        findings: [
+          {
+            id: 'F-1',
+            worker_role: 'fs_math_checker',
+            rule_id: 'RULE-FS-MATH-CAST',
+            finding_type: 'fs_error',
+            exposure_type: 'fs_misstatement',
+            severity: 'high',
+            amount: 100000, // Seeded decomposition footing mismatch (parts sum to 40000)
+            evidence_refs: ['FS-P2-BS'],
+            decomposition_parts: [{ label: 'BS Cast Gap', amount_eur: 40000, evidence_ref: 'FS-P2-BS' }],
+          },
+          {
+            id: 'F-2',
+            worker_role: 'cash_audit',
+            rule_id: 'RULE-CASH-STRUCTURING-AGGREGATION',
+            finding_type: 'suspected_fraud_escalate',
+            exposure_type: 'at_risk',
+            severity: 'critical',
+            amount: 99600,
+            evidence_refs: ['CB-1'],
+          },
+        ],
+        reviews: [],
+      };
+
+      const res = cc.scanAndReconcileRun(seededRun, fm, {
+        expected_engagement_id: 'case-h', // Seeded run identity mismatch!
+        judgement_disputes: [
+          {
+            finding_id: 'F-2',
+            field: 'exposure_type',
+            worker_value: 'at_risk',
+            reviewer_or_challenger_value: 'confirmed_fraud',
+            rationale: 'Dispute whether structuring without bank diversion is confirmed_fraud or at_risk',
+          },
+        ],
+      });
+
+      // 1. All 4 provable mismatches auto-corrected and logged
+      expect(res.auto_corrections.length).toBe(4);
+      expect(seededRun.control_assessment.overall_verdict).toBe('SUSPECTED_FRAUD_ESCALATE');
+      expect(seededRun.findings[0].amount).toBe(40000);
+      expect(seededRun.totals.totalTokens).toBe(1500);
+      expect(seededRun.fs_health_report.fs_errors_count).toBe(1);
+
+      // 2. Run identity mismatch flagged (not silently swapped)
+      expect(res.identity_flags.length).toBe(1);
+      expect(res.identity_flags[0].rule).toBe('CONS-RUN-IDENTITY-MISMATCH');
+      expect(seededRun.project_key).toBe('case-f');
+
+      // 3. Judgement dispute escalated to Human Gate UNCHANGED!
+      expect(res.escalated_disputes.length).toBe(1);
+      expect(res.escalated_disputes[0].before).toBe('at_risk');
+      expect(res.escalated_disputes[0].after).toBe('at_risk');
+      expect(seededRun.findings[1].exposure_type).toBe('at_risk');
+      expect(
+        seededRun.single_human_gate.items.some((x: any) => x.id === 'GATE-DISPUTE-F-2-exposure_type' && x.decision === 'pending'),
+      ).toBe(true);
+
+      // 4. 1-Click Rollback restores exact before values!
+      const verdictLog = res.auto_corrections.find((e) => e.rule === 'CONS-LABEL-VS-DERIVED-VERDICT')!;
+      const rb1 = cc.rollbackCorrection(verdictLog.id, seededRun, 'Simon');
+      expect(rb1.ok).toBe(true);
+      expect(rb1.entry.rolled_back).toBe(true);
+      expect(seededRun.control_assessment.overall_verdict).toBe('CLEAN');
+
+      const footLog = res.auto_corrections.find((e) => e.rule === 'CONS-ARITHMETIC-DECOMP-FOOTING')!;
+      cc.rollbackCorrection(footLog.id, seededRun, 'Simon');
+      expect(seededRun.findings[0].amount).toBe(100000);
+
+      // 5. Failure records created & no self-activation
+      expect(fm.getPayload().records.length).toBeGreaterThan(0);
     } finally {
       fs.rmSync(tmpDir, { recursive: true, force: true });
     }

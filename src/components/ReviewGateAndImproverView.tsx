@@ -23,6 +23,7 @@ import type {
   RunState,
 } from '@shared/schemas';
 import { createDefaultRegistry } from '@shared/registry';
+import { ConsistencyCheckerPanel } from './ConsistencyCheckerPanel';
 import { ImproverConversionPanel } from './ImproverConversionPanel';
 import type { TestElementsVisibilityConfig } from './TestOnlyBlock';
 
@@ -730,6 +731,9 @@ export const ReviewGateAndImproverView: React.FC<Props> = ({
             )}
           </div>
         ))}
+
+        {/* Self-Improver Consistency Checker & Audit Log (v1.12.0) */}
+        <ConsistencyCheckerPanel activeRunId={run?.id ?? null} />
 
         {/* Version History & 1-Click Rollback */}
         <div className="rounded-xl border border-slate-800 bg-slate-950/75 p-3.5 space-y-2">

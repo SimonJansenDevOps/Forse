@@ -52,6 +52,7 @@ import { SelfImproverManager } from './engine/selfImprover.js';
 import { IdealSystemManager, STERREVELD_TYPOLOGIES } from './engine/idealSystem.js';
 import { AuditMethodologyManager } from './engine/auditMethodology.js';
 import { FailureDeterminationManager } from './engine/failureDetermination.js';
+import { ConsistencyCheckerManager } from './engine/consistencyChecker.js';
 import { InstructionBackupManager } from './engine/instructionBackups.js';
 import {
   DEFAULT_SCORECARD_WEIGHTS,
@@ -379,6 +380,9 @@ export function createApp(customStorePath?: string, appOptions?: CreateAppOption
   );
   const failureManager = new FailureDeterminationManager(
     customStorePath ? path.join(path.dirname(customStorePath), 'failure-records.json') : undefined,
+  );
+  const consistencyChecker = new ConsistencyCheckerManager(
+    customStorePath ? path.join(path.dirname(customStorePath), 'consistency-audit-log.json') : undefined,
   );
   const backupManager = new InstructionBackupManager(
     customStorePath ? path.dirname(customStorePath) : process.cwd(),
@@ -2148,6 +2152,61 @@ export function createApp(customStorePath?: string, appOptions?: CreateAppOption
       res.json({ ok: true, record: updated, ...failureManager.getPayload() });
     } catch (err) {
       res.status(404).json({ error: err instanceof Error ? err.message : String(err) });
+    }
+  });
+
+  // ==========================================================================
+  // v1.12.0 SELF-IMPROVER CONSISTENCY CHECKER + 1-CLICK ROLLBACK
+  // ==========================================================================
+
+  app.get('/api/improver/consistency', (req, res) => {
+    const runId = typeof req.query.runId === 'string' ? req.query.runId : undefined;
+    res.json({
+      audit_log: consistencyChecker.getAuditLog(runId),
+      failures: failureManager.getPayload(),
+    });
+  });
+
+  app.post('/api/improver/consistency/scan/:runId', (req, res) => {
+    const run = runs.get(req.params.runId)?.state ?? runStore.getRun(req.params.runId);
+    if (!run) {
+      res.status(404).json({ error: `Run ${req.params.runId} not found.` });
+      return;
+    }
+    const result = consistencyChecker.scanAndReconcileRun(run, failureManager, {
+      expected_engagement_id:
+        typeof req.body?.expected_engagement_id === 'string' ? req.body.expected_engagement_id : undefined,
+      judgement_disputes: Array.isArray(req.body?.judgement_disputes) ? req.body.judgement_disputes : undefined,
+    });
+    if (result.auto_corrections.length > 0 || result.escalated_disputes.length > 0) {
+      runStore.saveRun(run);
+    }
+    res.json({
+      ok: true,
+      result,
+      audit_log: consistencyChecker.getAuditLog(),
+      failures: failureManager.getPayload(),
+    });
+  });
+
+  app.post('/api/improver/consistency/:logId/rollback', (req, res) => {
+    try {
+      const runId = String(req.body?.run_id || '').trim();
+      const actor = String(req.body?.actor || 'Simon').trim() || 'Simon';
+      const run = runs.get(runId)?.state ?? runStore.getRun(runId);
+      if (!run) {
+        res.status(404).json({ error: `Run ${runId} not found for rollback.` });
+        return;
+      }
+      const rb = consistencyChecker.rollbackCorrection(req.params.logId, run, actor);
+      runStore.saveRun(run);
+      res.json({
+        ok: true,
+        entry: rb.entry,
+        audit_log: consistencyChecker.getAuditLog(),
+      });
+    } catch (err) {
+      res.status(400).json({ error: err instanceof Error ? err.message : String(err) });
     }
   });
 

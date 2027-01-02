@@ -1,6 +1,6 @@
 import type { BotAssignment, BotRoleId, WorkerRole } from './schemas.js';
 
-export const FORSE_APP_VERSION = 'v1.11.0';
+export const FORSE_APP_VERSION = 'v1.12.0';
 export const FORSE_BASELINE_VERSION = 'v1.1.68';
 export const DEFAULT_GEMINI_MODEL = 'gemini-3.5-flash-lite';
 export const USD_TO_EUR = 0.92;
@@ -14,6 +14,23 @@ export interface AppReleaseChangelogEntry {
 }
 
 export const APP_RELEASE_CHANGELOG: AppReleaseChangelogEntry[] = [
+  {
+    version: 'v1.12.0',
+    date: '2027-01-02',
+    type: 'functionality',
+    summary:
+      'Self-Improver Consistency Checker, Audit Log & 1-Click Rollback: auto-corrects ONLY provable deterministic mismatches (label vs derived verdict, arithmetic/decomposition footing, token sum, and cross-screen FS error count) with full before/after/rule/run_id/timestamp audit log and 1-click rollback; flags run identity mismatches without silently swapping; escalates judgement/classification/exposure-type disputes UNCHANGED to Single Human Review Gate; integrates with FailureDeterminationManager (failure record required, procedural -> code fix only, never self-activates instructions); added ConsistencyCheckerPanel inside Tools > Review & Improver.',
+    files_changed: [
+      'server/engine/consistencyChecker.ts',
+      'server/index.ts',
+      'src/components/ConsistencyCheckerPanel.tsx',
+      'src/components/ReviewGateAndImproverView.tsx',
+      'shared/registry.ts',
+      'package.json',
+      'README.md',
+      'tests/forse.acceptance.test.ts',
+    ],
+  },
   {
     version: 'v1.11.0',
     date: '2027-01-02',
